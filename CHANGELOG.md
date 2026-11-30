@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-11-30
+
 ### Fixed
 
 - The windows that Volume Control opens from its menu (Check for Updates…, About, Copy Diagnostics…) and its alerts sometimes opened behind the app in front, so they seemed not to appear.
@@ -191,7 +193,8 @@ Tagged but not published as a release; the fix shipped in 2.1.0.
 - Volume keys from the MacBook Pro Touch Bar are handled.
 - The system volume can be muted completely; 0 was not silent before.
 
-[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.8.1...HEAD
+[2.8.1]: https://github.com/alberti42/Volume-Control/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/alberti42/Volume-Control/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/alberti42/Volume-Control/compare/v2.6.0...v2.7.0
