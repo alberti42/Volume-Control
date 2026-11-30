@@ -14,26 +14,38 @@
             <enclosure url="https://github.com/alberti42/Volume-Control/releases/download/v2.8.0/VolumeControl.zip" length="6302466" type="application/octet-stream" sparkle:edSignature="kIUOJoby3c92fuqmxdDjcpcb4QyxeV/B/n2n6ZtI6YpZ0uTo4BjHIMxmYpoNTQxM76zZjT8E2ZAPyUiGYUpeAg=="/>
         
             <description><![CDATA[
-<h3>Added</h3>
+<h3>Other open-source apps by the same author you may find useful</h3>
+<table>
+<tr>
+<td width="72" valign="top"><a href="https://github.com/alberti42/SyncGlass"><img src="https://raw.githubusercontent.com/alberti42/SyncGlass/main/Images/AppIcon.png" width="64" height="64" alt="SyncGlass's icon"></a></td>
+<td valign="top"><a href="https://github.com/alberti42/SyncGlass"><b>SyncGlass</b></a><br>A menu-bar app for macOS that shows which files iCloud Drive is uploading and downloading.</td>
+</tr>
+<tr>
+<td width="72" valign="top"><a href="https://github.com/alberti42/SpaceJumper"><img src="https://raw.githubusercontent.com/alberti42/SpaceJumper/main/Images/AppIcon.png" width="64" height="64" alt="SpaceJumper's icon"></a></td>
+<td valign="top"><a href="https://github.com/alberti42/SpaceJumper"><b>SpaceJumper</b></a><br>A menu-bar app for macOS that sets how long the animations take when you switch Spaces and when the hidden menu bar and Dock appear, down to no animation at all. It also launches apps with keyboard shortcuts.</td>
+</tr>
+</table>
+<p>Free and open source (GPL-3.0), signed and notarized. Both require macOS 26 or later.</p>
+<hr>
+<h3>Added to Volume Control</h3>
 <ul>
 <li><strong>Support for Spotifast</strong>, using its local socket for playback state and volume. Spotifast has its own checkbox and volume percentage in the menu and appears in Copy Diagnostics.</li>
 </ul>
-<h2>Changes since v2.7.1</h2>
+<p>Thanks to @hadjedjvincent, who added Spotifast support.</p>
+<h3>Changes since 2.7.1</h3>
 <ul>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/553a5ec">553a5ec</a> Version bump to v2.8.0 (build 348)</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/ae81e28">ae81e28</a> Credit Spotifast support; move its permission note after the list</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/e53e6b5">e53e6b5</a> Use Spotifast's own icon, cropped like the other player icons</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/e0bf367">e0bf367</a> Ramp Spotifast's volume at the normal speed</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/3a53490">3a53490</a> Advertise SyncGlass and SpaceJumper; pass raw HTML through to release notes</li>
-<li><a href="https://github.com/alberti42/Volume-Control/commit/93e9340">93e9340</a> Added license badge to the README.md</li>
-<li><a href="https://github.com/alberti42/Volume-Control/commit/b0e6d5c">b0e6d5c</a> Release v2.7.1 (automatic appcast update)</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/c1aed1d">c1aed1d</a> Use the system output name when Spotifast reports no device</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/188bba5">188bba5</a> Align the Spotifast menu row spacing</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/c90017a">c90017a</a> Match Spotifast player priority to the menu order</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/65972fd">65972fd</a> Use Spotifast's local socket for volume control</li>
 <li><a href="https://github.com/alberti42/Volume-Control/commit/36dd8e4">36dd8e4</a> Add Spotifast support using local commands</li>
 </ul>
-<p><strong>Full diff:</strong> https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.0</p>
+<p><a href="https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.0">All changes from 2.7.1 to 2.8.0</a></p>
             ]]></description>
         </item>
         <item>
