@@ -27,7 +27,6 @@
                 <outlet property="swinsianPerc" destination="SWy-tG-Uaq" id="n6s-oY-ul5"/>
                 <outlet property="spotifastBtn" destination="Spt-Bn-001" id="Spt-Ob-001"/>
                 <outlet property="spotifastPerc" destination="Spt-Pc-001" id="Spt-Op-001"/>
-                <outlet property="spotifastIcon" destination="Spt-Ic-001" id="Spt-Oi-001"/>
                 <outlet property="systemBtn" destination="0bg-hh-XNT" id="OGo-XQ-z8N"/>
                 <outlet property="systemPerc" destination="tqe-nv-xjS" id="ZpI-lj-eHB"/>
                 <outlet property="volumeIncrementsSlider" destination="99" id="196"/>
@@ -320,7 +319,7 @@
                 <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Spt-Ic-001" userLabel="Spotifast icon">
                     <rect key="frame" x="96" y="68" width="24" height="24"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <imageCell key="cell" refusesFirstResponder="YES" alignment="left" animates="YES" imageScaling="proportionallyDown" id="Spt-Ci-001"/>
+                    <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="spotifast" id="Spt-Ci-001"/>
                 </imageView>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Spt-Pc-001" userLabel="Spotifast volume">
                     <rect key="frame" x="128" y="71" width="48" height="17"/>
@@ -389,6 +388,7 @@
         <image name="AppleMusicTahoe" width="24" height="24"/>
         <image name="FinderTahoe" width="24" height="24"/>
         <image name="doppler" width="24" height="24"/>
+        <image name="spotifast" width="24" height="24"/>
         <image name="spotify" width="24" height="24"/>
         <image name="swinsian" width="24" height="24"/>
     </resources>

@@ -1165,7 +1165,6 @@ static const uint16_t kLunarCLIPort = 23803; // LUNAR_CLI_PORT in Lunar's source
 @synthesize dopplerBtn = _dopplerBtn;
 @synthesize swinsianBtn = _swinsianBtn;
 @synthesize spotifastBtn = _spotifastBtn;
-@synthesize spotifastIcon = _spotifastIcon;
 
 @synthesize iTunesPerc = _iTunesPerc;
 @synthesize spotifyPerc = _spotifyPerc;
@@ -1791,7 +1790,6 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
     swinsian = [[PlayerApplication alloc] initWithBundleIdentifier:@"com.swinsian.Swinsian" andIcon:[NSImage imageNamed:@"swinsian"]];
 
     spotifast = [[SpotifastApplication alloc] init];
-    [[self spotifastIcon] setImage:[spotifast icon]];
 
 	// Force MacOS to ask for authorization to AppleEvents if this was not already given
 	if([iTunes isRunning])
@@ -3551,7 +3549,6 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 			[self setSpotifastVolume:volume];
 	} else
 		[self setSpotifastVolume:-1];
-	[[self spotifastIcon] setImage:[spotifast icon]];
 
 	[self setSystemVolume:[systemAudio currentVolume]];
 }

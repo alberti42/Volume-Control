@@ -40,7 +40,6 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
 
 @interface SpotifastApplication () {
     NSRunningApplication *_application;
-    NSImage *_applicationIcon;
     NSString *_lastFailure;
     NSString *_lastWriteFailure;
     NSString *_playbackDeviceName;
@@ -69,11 +68,7 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
     if ((self = [super init])) {
         _bundleIdentifier = @"rocks.spotifast.Spotifast";
         [self resetPlayback];
-        NSURL *appURL = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:_bundleIdentifier];
-        if (appURL) {
-            _applicationIcon = [[NSWorkspace sharedWorkspace] iconForFile:appURL.path];
-            self.icon = _applicationIcon;
-        }
+        self.icon = [NSImage imageNamed:@"spotifast"];
     }
     return self;
 }
@@ -107,10 +102,6 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
         [self resetPlayback];
         _lastFailure = nil;
         _lastWriteFailure = nil;
-        if (app) {
-            _applicationIcon = app.icon;
-            self.icon = _applicationIcon;
-        }
     }
     _application = app;
     return app != nil;

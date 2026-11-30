@@ -69,7 +69,6 @@
 @property (nonatomic, assign) IBOutlet NSButton* dopplerBtn;
 @property (nonatomic, assign) IBOutlet NSButton* swinsianBtn;
 @property (nonatomic, assign) IBOutlet NSButton* spotifastBtn;
-@property (nonatomic, assign) IBOutlet NSImageView* spotifastIcon;
 
 @property (nonatomic, assign) IBOutlet NSTextField* iTunesPerc;
 @property (nonatomic, assign) IBOutlet NSTextField* spotifyPerc;
