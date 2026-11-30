@@ -4,7 +4,7 @@
 [![Homebrew cask](https://img.shields.io/homebrew/cask/v/volume-control?logo=homebrew)](https://formulae.brew.sh/cask/volume-control)
 [![License](https://img.shields.io/github/license/alberti42/Volume-Control)](LICENSE)
 
-♫ **Control the volume of Apple Music, Spotify, Doppler, Swinsian, and your display with your keyboard's volume keys.**
+♫ **Control the volume of Apple Music, Spotify, Spotifast, Doppler, Swinsian, and your display with your keyboard's volume keys.**
 
 Free, and it will stay free. Open source (GPL-3.0).
 
@@ -62,13 +62,13 @@ A menu-bar app for macOS that sets how long the animations take when you switch 
 
 ## Features
 
-- Control the volume of Apple Music, Spotify, Doppler, and Swinsian 3.0+ using the `volume up` and `volume down` keys.
+- Control the volume of Apple Music, Spotify, Spotifast, Doppler, and Swinsian 3.0+ using the `volume up` and `volume down` keys.
 - Especially useful when using AirPlay devices or external speakers.
 - Customize the volume step size.
 - On macOS 26 and later, the volume HUD matches the system volume HUD: the same Liquid Glass, slider with tick marks, size and position.
 - Option to hide the volume bezel overlay (HUD).
 - Control the volume of monitor and TV speakers through [BetterDisplay](https://github.com/waydabber/BetterDisplay#readme) (free version) with **Control display volume** (from 2.6.0), or through [Lunar](https://github.com/alin23/Lunar) (free version, from 2.7.0).
-- When Music, Spotify, Doppler, or Swinsian is playing, volume keys affect their volume; otherwise, they adjust system volume.
+- When Music, Spotify, Spotifast, Doppler, or Swinsian is playing, volume keys affect their volume; otherwise, they adjust system volume.
 - Holding `⌘` (Command) key inverts this behavior.
 - Toggle behavior with the "Use ⌘ modifier" option.
 
@@ -80,7 +80,7 @@ A menu-bar app for macOS that sets how long the animations take when you switch 
 - AirPlay speakers depend on **app-specific** volume, not system volume.
 - This app restores fine-grained volume control directly from your keyboard.
 - Avoid the intrusive volume HUD overlay when watching movies.
-- Works seamlessly with Spotify, Doppler, and Swinsian, too.
+- Works seamlessly with Spotify, Spotifast, Doppler, and Swinsian, too.
 
 ---
 
@@ -106,6 +106,8 @@ Homebrew installs the app into `Applications`. After that, the app updates itsel
 ## Permissions
 
 The app requires Accessibility and Automation permissions to control other apps' volumes.
+
+Spotifast uses a local socket and does not require Automation permission.
 
 1. When prompted, allow access to control **Music**, **Spotify**, **Doppler**, and **Swinsian**.
 2. If you missed it or need to reset:
