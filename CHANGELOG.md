@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The windows that Volume Control opens from its menu (Check for Updates…, About, Copy Diagnostics…) and its alerts sometimes opened behind the app in front, so they seemed not to appear.
+
 ## [2.8.0] - 2026-11-30
 
 ### Added

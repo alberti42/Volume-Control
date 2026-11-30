@@ -68,6 +68,26 @@ static const NSInteger kPassThroughEventTag = 0x0056434B; // 'VCK'
 // accessed atomically across the tap and main threads.
 static _Atomic(int) gPassThroughKeyCode = -1;
 
+// Makes Volume Control the active app before it shows a window: Sparkle's
+// update window, an alert or the About panel. Since macOS 14,
+// -[NSApplication activate] is a request that macOS can decline while another
+// app is active; the window then opens behind that app.
+// -activateFromApplication:options: with the frontmost app was accepted where
+// -activate was declined (SpaceJumper, macOS 27.0.1).
+static void activateVolumeControl(void)
+{
+	if (@available(macOS 14.0, *)) {
+		NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+		NSRunningApplication *current = [NSRunningApplication currentApplication];
+		if (front && ![front isEqual:current])
+			[current activateFromApplication:front options:0];
+		else
+			[NSApp activate];
+	} else {
+		[NSApp activateIgnoringOtherApps:YES];
+	}
+}
+
 // When the tap last received a media key (volume, brightness, play, ...), as
 // CFAbsoluteTime, or 0 if never. For the diagnostics report: unlike
 // CGEventTapIsEnabled, it shows whether keys actually reach the tap.
@@ -1842,6 +1862,9 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
+	// Sparkle disables the item while a check is running.
+	if (menuItem.action == @selector(checkForUpdates:))
+		return [[[self sparkle_updater] updater] canCheckForUpdates];
 	//    if (menuItem.tag == USE_APPLE_CMD_MODIFIER_MENU_ID) { // CMD Modifier menu item
 	//        return ![self LockSystemAndPlayerVolume]; // Disable when locked
 	//    }
@@ -2138,7 +2161,7 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
             @"turns. Volume Control then turns this option off and tells you which app it is.";
         [alert addButtonWithTitle:@"Yes"];
         [alert addButtonWithTitle:@"No"];
-        [NSApp activateIgnoringOtherApps:YES];
+        activateVolumeControl();
         if ([alert runModal] != NSAlertFirstButtonReturn)
             return;
     }
@@ -2226,7 +2249,7 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
             @"or quit %@.",
             app, (unsigned long)kStayAheadRaceCount, kStayAheadRaceWindow, app, app];
         [alert addButtonWithTitle:@"OK"];
-        [NSApp activateIgnoringOtherApps:YES];
+        activateVolumeControl();
         [alert runModal];
     });
 }
@@ -2397,7 +2420,7 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
     for (NSButton *radio in radios)
         if (radio.enabled)
             turnOn.enabled = YES;
-    [NSApp activateIgnoringOtherApps:YES];
+    activateVolumeControl();
     if ([alert runModal] != NSAlertFirstButtonReturn)
         return;
     for (NSUInteger i = 0; i < radios.count; i++)
@@ -2423,7 +2446,7 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
             alert.messageText = [NSString stringWithFormat:@"%@ Did Not Answer", app.name];
             alert.informativeText = app.notAnsweringAdvice;
             [alert addButtonWithTitle:@"OK"];
-            [NSApp activateIgnoringOtherApps:YES];
+            activateVolumeControl();
             [alert runModal];
             return;
         }
@@ -2535,7 +2558,7 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
             app, device, app, app];
         [alert addButtonWithTitle:@"OK"];
         [alert addButtonWithTitle:@"Turn Off Control Display Volume"];
-        [NSApp activateIgnoringOtherApps:YES];
+        activateVolumeControl();
         NSModalResponse response = [alert runModal];
         self->_displayAppAlertOpen = NO;
         self->_displayAppAlertClosed = [NSDate date];
@@ -2669,6 +2692,12 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
 	}
 }
 
+- (IBAction)checkForUpdates:(id)sender
+{
+	activateVolumeControl();
+	[[self sparkle_updater] checkForUpdates:sender];
+}
+
 - (IBAction)aboutPanel:(id)sender
 {
     NSDictionary *infoDict = [[NSBundle mainBundle] infoDictionary];
@@ -2678,8 +2707,19 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
     
     NSDictionary *options = @{NSAboutPanelOptionApplicationVersion: shortVersion, NSAboutPanelOptionVersion: buildNumber};
     
-    [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
+    activateVolumeControl();
     [[NSApplication sharedApplication] orderFrontStandardAboutPanelWithOptions:options];
+    // In case the activation is declined all the same, order the panel to the
+    // front. It is a plain NSPanel; the HUD is a HUDPanel, an NSPanel subclass.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (NSWindow *window in [NSApp windows]) {
+            if ([window class] == [NSPanel class] && window.isVisible) {
+                [window makeKeyAndOrderFront:nil];
+                [window orderFrontRegardless];
+                break;
+            }
+        }
+    });
 }
 
 #pragma mark - Diagnostics
@@ -3164,7 +3204,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 
 - (IBAction)copyDiagnostics:(id)sender
 {
-    [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
+    activateVolumeControl();
 
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Copy Diagnostics";

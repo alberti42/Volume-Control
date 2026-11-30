@@ -101,7 +101,7 @@
                 <menuItem title="Check for Updates..." id="11" userLabel="Check for Updates...">
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <connections>
-                        <action selector="checkForUpdates:" target="4" id="Hjs-yG-RM5"/>
+                        <action selector="checkForUpdates:" target="3" id="Hjs-yG-RM5"/>
                     </connections>
                 </menuItem>
                 <menuItem title="Automatic weekly updates" state="on" tag="8" id="8" userLabel="Automatic weekly updates">

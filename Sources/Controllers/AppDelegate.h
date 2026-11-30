@@ -107,6 +107,7 @@
 - (IBAction)toggleStayAheadOfOtherApps:(id)sender;
 - (IBAction)toggleControlDisplayVolume:(id)sender;
 - (IBAction)aboutPanel:(id)sender;
+- (IBAction)checkForUpdates:(id)sender;
 - (IBAction)copyDiagnostics:(id)sender;
 - (IBAction)sliderValueChanged:(NSSliderCell*)slider;
 //- (IBAction)showIntroWindow:(id)sender;
