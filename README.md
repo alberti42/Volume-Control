@@ -107,13 +107,13 @@ Homebrew installs the app into `Applications`. After that, the app updates itsel
 
 The app requires Accessibility and Automation permissions to control other apps' volumes.
 
-Spotifast uses a local socket and does not require Automation permission.
-
 1. When prompted, allow access to control **Music**, **Spotify**, **Doppler**, and **Swinsian**.
 2. If you missed it or need to reset:
    - Go to **System Settings → Privacy & Security → Accessibility**
    - Remove and re-add _Volume Control_.
    - Also check **Automation** and ensure all music players are enabled.
+
+Spotifast uses a local socket and does not require Automation permission.
 
 <img src="Images/Accessability_dark_2x.png" alt="Screenshot of Accessibility" width="50%">
 
@@ -155,6 +155,7 @@ If you prefer or need to compile the app yourself using Xcode, see the instructi
 - Native HUD overlay by **Benno Krauss** and reverse-engineered use of `OSDUIHelper`
 - Doppler support by **Ed Wellbrook**
 - Swinsian support by **Andrea Alberti**
+- Spotifast support by **Vincent Hadjedj**
 - Insightful discussions and support by [**waydabber**](https://github.com/waydabber) for the Liquid Glass effect for Tahoe HUD
 
 ---
