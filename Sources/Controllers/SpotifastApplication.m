@@ -10,7 +10,10 @@
 
 static const NSTimeInterval kRequestTimeout = 0.1;
 static const NSTimeInterval kVolumeSettleInterval = 0.5;
-static const NSTimeInterval kHUDWriteInterval = 0.125;
+// Spotifast queues each volume-set and applies it afterwards, over the network
+// for Spotify Connect. One command per volume key tick lagged behind and
+// caused audio artifacts; 8 commands per second did not.
+static const NSTimeInterval kWriteInterval = 0.125;
 static const NSUInteger kReplyLimit = 16 * 1024;
 
 // Use one deadline for connect, write and read, including partial replies.
@@ -43,16 +46,19 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
     NSString *_playbackDeviceName;
     NSInteger _state;
     BOOL _hasVolume;
+    NSInteger _reportedVolume;   // volume in the last nowplaying reply
+    NSInteger _lastSentVolume;   // volume in the last accepted volume-set; -1 = none
     NSTimeInterval _lastWriteTime;
-    NSTimer *_hudWriteTimer;
-    double _hudVolume;
-    pid_t _hudProcessID;
-    NSString *_hudDevice;
-    void (^_hudCompletion)(BOOL);
+    BOOL _writePending;          // a volume waits for kWriteInterval to pass
+    NSTimer *_writeTimer;
+    double _pendingVolume;
+    pid_t _pendingProcessID;
+    NSString *_pendingDevice;
 }
 - (NSString *)sendCommand:(NSString *)command;
 - (BOOL)readPlayback;
 - (void)resetPlayback;
+- (void)cancelPendingVolume;
 @end
 
 @implementation SpotifastApplication
@@ -74,9 +80,10 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
 
 - (void)resetPlayback
 {
-    [self cancelHUDVolume];
+    [self cancelPendingVolume];
     _state = 0;
     _hasVolume = NO;
+    _lastSentVolume = -1;
     _lastWriteTime = 0;
     _playbackDeviceName = nil;
     self.doubleVolume = -100;
@@ -228,10 +235,12 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
     NSString *device = fields.count >= 12 && fields[11].length ? fields[11] : nil;
     BOOL deviceChanged = !((_playbackDeviceName == device) || [_playbackDeviceName isEqualToString:device]);
     if (deviceChanged) {
-        [self cancelHUDVolume];
+        [self cancelPendingVolume];
         self.oldVolume = -1;
+        _lastSentVolume = -1;
         _lastWriteTime = 0;
     }
+    _reportedVolume = volume;
     // An accepted write is queued by Spotifast, not necessarily applied yet.
     // Preserve rapid key increments briefly, but always adopt a new device.
     BOOL settling = _lastWriteTime && NSProcessInfo.processInfo.systemUptime - _lastWriteTime < kVolumeSettleInterval;
@@ -264,26 +273,62 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
     return [self readPlayback] && _hasVolume ? self.doubleVolume : 0;
 }
 
+// Volume keys and the HUD slider call this at their own pace. The cached
+// volume follows every call, so the HUD and the next key step move at once;
+// Spotifast gets at most one volume-set per kWriteInterval, with the latest
+// volume, and the last one is always sent. The key ramp and the HUD must keep
+// the rate they have for the other players, 100 per second; the limit on
+// commands to Spotifast belongs here only.
 - (void)setCurrentVolume:(double)volume
 {
-    [self cancelHUDVolume];
     if (!isfinite(volume) || volume < 0 || !self.enabled || ![self isRunning] || !_hasVolume)
         return;
-    NSString *device = _playbackDeviceName;
+    volume = fmin(volume, 100);
+    if (!_writePending) {
+        _pendingDevice = [_playbackDeviceName copy];
+        _pendingProcessID = _application.processIdentifier;
+    }
+    _pendingVolume = volume;
+    self.doubleVolume = volume;
+    if (_writePending)
+        return;
+    _writePending = YES;
+    NSTimeInterval wait = kWriteInterval - (NSProcessInfo.processInfo.systemUptime - _lastWriteTime);
+    if (wait <= 0) {
+        [self flushVolume];
+        return;
+    }
+    __weak SpotifastApplication *weakSelf = self;
+    _writeTimer = [NSTimer timerWithTimeInterval:wait repeats:NO block:^(NSTimer *timer) {
+        [weakSelf flushVolume];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_writeTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)flushVolume
+{
+    if (!_writePending)
+        return;
+    double volume = _pendingVolume;
+    pid_t processID = _pendingProcessID;
+    NSString *device = _pendingDevice;
+    [self cancelPendingVolume];
+    if (!self.enabled || ![self isRunning] || processID != _application.processIdentifier)
+        return;
     if (![self readPlayback] || !_hasVolume)
         return;
     if (!(device == _playbackDeviceName || [device isEqualToString:_playbackDeviceName])) {
         [self socketFailure:@"playback device changed before the volume command"];
         return;
     }
-    volume = fmin(volume, 100);
-    // Keep fractional steps without repeatedly committing the same integer,
-    // especially while a held key has already reached either volume limit.
-    if (!_lastWriteFailure && lround(volume) == lround(self.doubleVolume)) {
+    // A held key at 0 or 100 repeats the same volume: send it once, and again
+    // only if Spotifast reports a different one.
+    NSInteger target = lround(volume);
+    if (!_lastWriteFailure && target == _lastSentVolume && target == _reportedVolume) {
         self.doubleVolume = volume;
         return;
     }
-    NSString *reply = [self sendCommand:[NSString stringWithFormat:@"volume-set %ld", (long)lround(volume)]];
+    NSString *reply = [self sendCommand:[NSString stringWithFormat:@"volume-set %ld", (long)target]];
     if (![reply isEqualToString:@"ok"]) {
         if (reply)
             [self socketFailure:@"unrecognised volume-set reply"];
@@ -291,68 +336,22 @@ static BOOL WaitForSocket(int fd, short events, NSTimeInterval deadline)
         return;
     }
     _lastWriteFailure = nil;
+    _lastSentVolume = target;
     self.doubleVolume = volume;
     _lastWriteTime = NSProcessInfo.processInfo.systemUptime;
 }
 
+- (void)cancelPendingVolume
+{
+    [_writeTimer invalidate];
+    _writeTimer = nil;
+    _writePending = NO;
+    _pendingDevice = nil;
+}
+
 - (void)dealloc
 {
-    [_hudWriteTimer invalidate];
-}
-
-- (void)cancelHUDVolume
-{
-    [_hudWriteTimer invalidate];
-    _hudWriteTimer = nil;
-    _hudCompletion = nil;
-    _hudDevice = nil;
-}
-
-- (void)setHUDVolume:(double)volume completion:(void (^)(BOOL))completion
-{
-    if (!isfinite(volume) || volume < 0 || !self.enabled || ![self isRunning] || !_hasVolume) {
-        [self cancelHUDVolume];
-        if (completion) completion(NO);
-        return;
-    }
-    _hudVolume = fmin(volume, 100);
-    _hudCompletion = [completion copy];
-    if (_hudWriteTimer)
-        return;
-    _hudDevice = [_playbackDeviceName copy];
-    _hudProcessID = _application.processIdentifier;
-    NSTimeInterval delay = MAX(0, kHUDWriteInterval - (NSProcessInfo.processInfo.systemUptime - _lastWriteTime));
-    // Only a drag schedules this one-shot timer. Keep its latest target,
-    // and let a key press, restart or disable cancel the deferred write.
-    __weak SpotifastApplication *weakSelf = self;
-    _hudWriteTimer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
-        [weakSelf flushHUDVolume];
-    }];
-    [[NSRunLoop mainRunLoop] addTimer:_hudWriteTimer forMode:NSRunLoopCommonModes];
-}
-
-- (void)flushHUDVolume
-{
-    if (!_hudWriteTimer)
-        return;
-    double volume = _hudVolume;
-    pid_t processID = _hudProcessID;
-    NSString *device = _hudDevice;
-    void (^completion)(BOOL) = _hudCompletion;
-    [self cancelHUDVolume];
-    if (!self.enabled || ![self isRunning] || processID != _application.processIdentifier)
-        return;
-    if (![self readPlayback] || !_hasVolume) {
-        if (completion) completion(NO);
-        return;
-    }
-    if (!(device == _playbackDeviceName || [device isEqualToString:_playbackDeviceName])) {
-        [self socketFailure:@"playback device changed before the HUD volume command"];
-        if (completion) completion(NO);
-        return;
-    }
-    [self setCurrentVolume:volume];
-    if (completion) completion(![self volumeReadTimedOut]);
+    [_writeTimer invalidate];
 }
 
 - (void)scheduleVolumeVerification

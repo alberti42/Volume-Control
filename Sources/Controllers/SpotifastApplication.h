@@ -8,8 +8,7 @@
 @property (copy, nonatomic, readonly) NSString *controlStatus;
 @property (copy, nonatomic, readonly) NSString *playbackDeviceName;
 
-- (void)setHUDVolume:(double)volume completion:(void (^)(BOOL success))completion;
-- (void)flushHUDVolume;
-- (void)cancelHUDVolume;
+// Sends the volume that -setCurrentVolume: is still holding back, if any.
+- (void)flushVolume;
 
 @end

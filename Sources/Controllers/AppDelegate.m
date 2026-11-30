@@ -1614,7 +1614,6 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 
 - (void)MuteVol
 {
-	[spotifast cancelHUDVolume];
 	id runningPlayerPtr = [self runningPlayer];
 
 	// Muting stores the current volume to restore it later: read a display's
@@ -1718,12 +1717,7 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
         checkPlayerTimer = nil;
 
         SEL selector = increase ? @selector(rampVolumeUp:) : @selector(rampVolumeDown:);
-        NSTimeInterval interval = volumeRampTimeInterval * (NSTimeInterval)increment;
-        // Spotifast commits every socket write, including a network request
-        // for Connect. Keep the HUD and writes at the same bounded cadence.
-        if (currentPlayer == spotifast)
-            interval = MAX(interval, 0.125);
-        volumeRampTimer = [NSTimer timerWithTimeInterval:interval
+        volumeRampTimer = [NSTimer timerWithTimeInterval:volumeRampTimeInterval * (NSTimeInterval)increment
                                                   target:self
                                                 selector:selector
                                                 userInfo:nil
@@ -3275,7 +3269,6 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 
 - (void)setVolumeUp:(bool)increase
 {
-	[spotifast cancelHUDVolume];
 	id runningPlayerPtr = [self runningPlayer];
 
 	// A display's volume is read from BetterDisplay or Lunar before each key press, as
@@ -3836,20 +3829,11 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     // 2. Get the currently active player, just like we do for the volume keys.
     id runningPlayerPtr = controlledPlayer;
 
-    if (runningPlayerPtr == spotifast) {
-        __weak AppDelegate *weakSelf = self;
-        __weak PlayerApplication *weakPlayer = controlledPlayer;
-        [spotifast setHUDVolume:volumePercent completion:^(BOOL success) {
-            if (success)
-                [weakSelf updateHUDVolume:volumePercent forPlayer:weakPlayer];
-        }];
-        return;
-    }
-    [spotifast cancelHUDVolume];
-    
     if (runningPlayerPtr != nil) {
         // 3. Set the volume for the active player.
         [runningPlayerPtr setCurrentVolume:volumePercent];
+        if (runningPlayerPtr == spotifast && [spotifast volumeReadTimedOut])
+            return;
         [self updateHUDVolume:volumePercent forPlayer:runningPlayerPtr];
     }
 }
@@ -3879,7 +3863,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 }
 
 - (void)didChangeVolumeFinal:(TahoeVolumeHUD *)hud {
-    [spotifast flushHUDVolume];
+    [spotifast flushVolume];
     // The slider has been released; apply its final value before feedback.
     [self emitAcousticFeedback];
 }
