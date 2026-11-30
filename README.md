@@ -183,6 +183,9 @@ What changed in each version since 2.0.0 is listed in [CHANGELOG.md](CHANGELOG.m
 
 You can download older versions here:
 
+- [2.8.0](https://github.com/alberti42/Volume-Control/releases/download/v2.8.0/VolumeControl.zip): Added support for Spotifast.
+- [2.7.1](https://github.com/alberti42/Volume-Control/releases/download/v2.7.1/VolumeControl.zip): On macOS 26, the volume HUD's glass has a black tint, so its title and slider can be read over light backgrounds.
+- [2.7.0](https://github.com/alberti42/Volume-Control/releases/download/v2.7.0/VolumeControl.zip): "Control display volume" can use Lunar instead of BetterDisplay; the alert that BetterDisplay or Lunar is not running appears on each volume key press.
 - [2.6.0](https://github.com/alberti42/Volume-Control/releases/download/v2.6.0/VolumeControl.zip): Added the "Control display volume" option, which changes the volume of the speakers of a monitor or TV through BetterDisplay.
 - [2.5.1](https://github.com/alberti42/Volume-Control/releases/download/v2.5.1/VolumeControl.zip): On a display without software volume control, the volume keys are passed on to macOS when no player is playing; Copy Diagnostics says whether Volume Control can control the system volume.
 - [2.5.0](https://github.com/alberti42/Volume-Control/releases/download/v2.5.0/VolumeControl.zip): Added the "Stay ahead of other apps" option, which keeps the volume keys with Volume Control when another app, such as BetterDisplay, takes them.
