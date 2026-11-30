@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-11-30
+
 ### Added
 
 - **Support for Spotifast**, using its local socket for playback state and volume. Spotifast has its own checkbox and volume percentage in the menu and appears in Copy Diagnostics.
@@ -185,7 +187,8 @@ Tagged but not published as a release; the fix shipped in 2.1.0.
 - Volume keys from the MacBook Pro Touch Bar are handled.
 - The system volume can be muted completely; 0 was not silent before.
 
-[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.7.1...HEAD
+[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/alberti42/Volume-Control/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/alberti42/Volume-Control/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/alberti42/Volume-Control/compare/v2.5.1...v2.6.0
