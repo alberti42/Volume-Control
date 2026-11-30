@@ -6,6 +6,39 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
+            <title>2.8.1</title>
+            <pubDate>Mon, 30 Nov 2026 19:22:11 +0000</pubDate>
+            <sparkle:version>365</sparkle:version>
+            <sparkle:shortVersionString>2.8.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/alberti42/Volume-Control/releases/download/v2.8.1/VolumeControl.zip" length="6303675" type="application/octet-stream" sparkle:edSignature="vbRM7WKydzFA6xYR9pftMHhL8ivJY04IsvgjxU7tTkvaZEwxnalsfo3UGqO6MuPQ7NM3xV7dz31LbJjahnTYAg=="/>
+        
+            <description><![CDATA[
+<h3>Other open-source apps by the same author you may find useful</h3>
+<table>
+<tr>
+<td width="72" valign="top"><a href="https://github.com/alberti42/SyncGlass"><img src="https://raw.githubusercontent.com/alberti42/SyncGlass/main/Images/AppIcon.png" width="64" height="64" alt="SyncGlass's icon"></a></td>
+<td valign="top"><a href="https://github.com/alberti42/SyncGlass"><b>SyncGlass</b></a><br>A menu-bar app for macOS that shows which files iCloud Drive is uploading and downloading.</td>
+</tr>
+<tr>
+<td width="72" valign="top"><a href="https://github.com/alberti42/SpaceJumper"><img src="https://raw.githubusercontent.com/alberti42/SpaceJumper/main/Images/AppIcon.png" width="64" height="64" alt="SpaceJumper's icon"></a></td>
+<td valign="top"><a href="https://github.com/alberti42/SpaceJumper"><b>SpaceJumper</b></a><br>A menu-bar app for macOS that sets how long the animations take when you switch Spaces and when the hidden menu bar and Dock appear, down to no animation at all. It also launches apps with keyboard shortcuts.</td>
+</tr>
+</table>
+<p>Free and open source (GPL-3.0), signed and notarized. Both require macOS 26 or later.</p>
+<hr>
+<h3>Fixed in 2.8.1</h3>
+<ul>
+<li>The windows that Volume Control opens from its menu (Check for Updates…, About, Copy Diagnostics…) and its alerts sometimes opened behind the app in front, so they seemed not to appear.</li>
+</ul>
+<h3>Added in 2.8.0</h3>
+<ul>
+<li><strong>Support for Spotifast</strong>, using its local socket for playback state and volume. Spotifast has its own checkbox and volume percentage in the menu and appears in Copy Diagnostics. Thanks to @hadjedjvincent, who added Spotifast support.</li>
+</ul>
+<p><a href="https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.1">All changes from 2.7.1 to 2.8.1</a></p>
+            ]]></description>
+        </item>
+        <item>
             <title>2.8.0</title>
             <pubDate>Mon, 30 Nov 2026 19:04:52 +0000</pubDate>
             <sparkle:version>361</sparkle:version>
