@@ -133,7 +133,7 @@ Volume Control does not need the Accessibility permission, which macOS 27.3 call
 
 ## Requirements
 
-- macOS **Ventura (13.5)** or later (Sonoma, Sequoia, Tahoe, Golden Gate)
+- macOS **Ventura (13.0)** or later (Sonoma, Sequoia, Tahoe, Golden Gate)
 - Intel or Apple Silicon Macs
 - Automation permission granted
 

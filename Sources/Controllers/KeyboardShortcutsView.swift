@@ -84,10 +84,10 @@ struct KeyboardShortcutsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if !model.status.isEmpty {
-                        Text(model.status).foregroundStyle(.red)
+                        Text(model.status).foregroundColor(.red)
                     }
                     Text("Click a field and press the keys. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. Escape cancels; Delete removes the shortcut. Holding a shortcut changes the volume continuously, as holding a volume key does.")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)

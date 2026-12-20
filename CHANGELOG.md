@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Option + a volume or mute key still opens the Sound settings. Shift + Option + a volume key still changes the volume in quarter steps, now of the player whose volume Volume Control changes, not of the system volume.
 - **Stay ahead of other apps** is no longer in the menu: other apps no longer receive the volume keys while Volume Control runs.
 - The warning that BetterDisplay or Lunar handles the volume keys moved from **Control display volume...** to **Keyboard Shortcuts...**, and appears whether or not **Control display volume** is on. It does not appear while Volume Control leaves the volume keys to macOS.
+- Volume Control requires macOS 13 (Ventura) or later, as the README says. Version 2.8.1 also started on macOS 11 and 12.
 - When the output device's volume cannot be changed by macOS (the speakers of most monitors and TVs), the volume keys do nothing. Volume Control no longer passes them on to macOS or to an app such as BetterDisplay. Turn on **Control display volume** to change such a display's volume.
 
 ### Fixed
