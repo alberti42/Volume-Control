@@ -3186,6 +3186,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendFormat:@"Volume HUD                     : %@\n", [self hideVolumeWindow]          ? @"hidden" : @"shown"];
     [r appendFormat:@"Hidden from status bar         : %@\n", [self hideFromStatusBar]         ? @"yes" : @"no"];
     [r appendFormat:@"Sound feedback                 : %@\n", [self PlaySoundFeedback]         ? @"on" : @"off"];
+    [r appendFormat:@"Event tap (UseEventTap)        : %@\n", [self usesEventTap]              ? @"on" : @"off"];
     return r;
 }
 
@@ -3228,7 +3229,9 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:@"## Volume keys\n"];
     [r appendString:@"# Volume Control remaps the volume keys to F18-F20 and catches those with hot\n"];
     [r appendString:@"# keys. \"Last volume key received\" updates on every volume key press. If it\n"];
-    [r appendString:@"# does not, the keys do not reach Volume Control.\n\n"];
+    [r appendString:@"# does not, the keys do not reach Volume Control. \"Mapping applied\" counts\n"];
+    [r appendString:@"# how often Volume Control wrote the mapping to a keyboard. More than the\n"];
+    [r appendString:@"# number of keyboards means another app or a reconnected keyboard replaced it.\n\n"];
     }
     [r appendString:[self eventTapDiagnostics]];
     [r appendString:@"\n"];
@@ -3237,8 +3240,13 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:@"# System keys are the volume, brightness and media keys. Each app below\n"];
     [r appendString:@"# sees every system key press, in the order macOS lists them; which keys it\n"];
     [r appendString:@"# acts on depends on the app's settings. \"can block\" = it can stop a key\n"];
-    [r appendString:@"# from reaching the apps after it; \"listens\" = it only watches. An app\n"];
-    [r appendString:@"# that can block, listed before Volume Control, may take the volume keys away.\n\n"];
+    [r appendString:@"# from reaching the apps after it; \"listens\" = it only watches.\n"];
+    if ([self usesEventTap])
+        [r appendString:@"# An app that can block, listed before Volume Control, may take the volume keys away.\n\n"];
+    else {
+        [r appendString:@"# While Volume Control runs, the volume keys reach none of these apps:\n"];
+        [r appendString:@"# macOS turns them into F18-F20 before any app sees them.\n\n"];
+    }
     [r appendString:[self volumeKeyTapsDiagnostics]];
     [r appendString:@"\n"];
 
@@ -3251,12 +3259,14 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:[self controlDisplayVolumeDiagnostics]];
     [r appendString:@"\n"];
 
+    if ([self usesEventTap]) {
     [r appendString:@"## Stay ahead of other apps\n"];
     [r appendString:@"# When on, Volume Control reconnects to the keyboard whenever another app\n"];
     [r appendString:@"# that can block system keys is listed before it. Re-creations a few seconds\n"];
     [r appendString:@"# apart mean the other app moves itself back in front as well.\n\n"];
     [r appendString:[self stayAheadDiagnostics]];
     [r appendString:@"\n"];
+    }
 
     [r appendString:@"## Players targeted by the volume keys\n"];
     [r appendString:@"# \"targeted\" = ticked in the Volume Control menu. The keys act on the first\n"];
@@ -3281,8 +3291,12 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:@"# can still change the volume of a display if the menu option \"Control\n"];
     [r appendString:@"# display volume\" is on: it then uses the third-party app BetterDisplay or\n"];
     [r appendString:@"# Lunar. If neither macOS nor a third-party app can change the volume,\n"];
-    [r appendString:@"# Volume Control passes the volume keys on to macOS, so that other apps\n"];
-    [r appendString:@"# can act on them.\n\n"];
+    if ([self usesEventTap]) {
+        [r appendString:@"# Volume Control passes the volume keys on to macOS, so that other apps\n"];
+        [r appendString:@"# can act on them.\n\n"];
+    } else {
+        [r appendString:@"# the volume keys do nothing.\n\n"];
+    }
     [r appendString:[SystemApplication outputDevicesDiagnostics]];
 
     // Collapse the trailing blank line left by the per-device blocks into a
