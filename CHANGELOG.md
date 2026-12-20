@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Volume Control no longer needs the Accessibility permission**, which macOS 27.3 calls System & App Protection Override ([#62](https://github.com/alberti42/Volume-Control/issues/62)). macOS 27.3 lists every app with that permission in the menu bar as "Accessing keyboard and mouse". While Volume Control runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable** or quitting Volume Control removes the remapping. You can remove Volume Control from the permission's list in System Settings.
+- Option + a volume or mute key still opens the Sound settings. Shift + Option + a volume key still changes the volume in quarter steps, now of the player whose volume Volume Control changes, not of the system volume.
+- When the output device's volume cannot be changed by macOS (the speakers of most monitors and TVs), the volume keys do nothing. Volume Control no longer passes them on to macOS or to an app such as BetterDisplay. Turn on **Control display volume** to change such a display's volume.
+
+### Removed
+
+- **Stay ahead of other apps**: other apps no longer receive the volume keys while Volume Control runs.
+
+The previous behaviour, with the Accessibility permission, comes back with `defaults write io.alberti42.VolumeControl UseEventTap -bool YES` and a restart of Volume Control.
+
 ## [2.8.1] - 2026-11-30
 
 ### Fixed

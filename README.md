@@ -105,23 +105,26 @@ Homebrew installs the app into `Applications`. After that, the app updates itsel
 
 ## Permissions
 
-The app requires Accessibility and Automation permissions to control other apps' volumes.
+The app requires the Automation permission to control other apps' volumes.
 
 1. When prompted, allow access to control **Music**, **Spotify**, **Doppler**, and **Swinsian**.
-2. If you missed it or need to reset:
-   - Go to **System Settings → Privacy & Security → Accessibility**
-   - Remove and re-add _Volume Control_.
-   - Also check **Automation** and ensure all music players are enabled.
+2. If you missed it, go to **System Settings → Privacy & Security → Automation** and ensure all music players are enabled.
 
 Spotifast uses a local socket and does not require Automation permission.
 
-<img src="Images/Accessability_dark_2x.png" alt="Screenshot of Accessibility" width="50%">
+Volume Control does not need the Accessibility permission, which macOS 27.3 calls System & App Protection Override. While it runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable** or quitting Volume Control removes the remapping. Versions before this change needed Accessibility; you can remove Volume Control from that list in System Settings.
 
 <img src="Images/Automation.jpg" alt="Screenshot of Automation Permissions" width="50%">
 
 ---
 
 ## Troubleshooting
+
+**The volume keys do nothing after Volume Control crashed or was force-quit.** The remapping of the volume keys lasts until Volume Control removes it or the Mac restarts. Open Volume Control again and quit it from its menu, or restart the Mac.
+
+**Another app also handles the volume keys.** While Volume Control runs, other apps do not receive the volume keys. If another app remaps the volume keys itself, Volume Control leaves that remapping alone, and **Copy Diagnostics...** lists it as a conflict.
+
+The two items below apply only with `defaults write io.alberti42.VolumeControl UseEventTap -bool YES`, which makes Volume Control catch the volume keys with an event tap and the Accessibility permission, as before.
 
 **The volume keys stop working after a while.** Another app that handles the volume keys, such as BetterDisplay or MonitorControl (apps that control the volume of external displays), may take them away from Volume Control. Unticking and re-ticking **Enable** in the menu brings them back until that app takes them again. Turn off that app's handling of the volume keys. If you cannot, tick **Stay ahead of other apps** in the menu (from 2.5.0): Volume Control then checks every second whether another app receives the system keys before it, and moves itself back in front. With this option on and an app such as BetterDisplay handling the volume keys, both apps work together: when Volume Control acts on the system volume and the output device has no software volume control, it passes the key on, and BetterDisplay changes the display's volume. To see which apps intercept system keys (the volume, brightness and media keys), choose **Copy Diagnostics...** and look at the section "Apps that intercept system keys" (from 2.4.1).
 
@@ -137,7 +140,7 @@ Spotifast uses a local socket and does not require Automation permission.
 
 - macOS **Ventura (13.5)** or later (Sonoma, Sequoia, Tahoe, Golden Gate)
 - Intel or Apple Silicon Macs
-- Accessibility and Automation permissions granted
+- Automation permission granted
 
 ---
 

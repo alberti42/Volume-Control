@@ -11,6 +11,7 @@
 #import "SystemVolume.h"
 #import "SpotifastApplication.h"
 #import "AccessibilityDialog.h"
+#import "VolumeKeyRemapper.h"
 #import "TahoeVolumeHUD.h"
 
 #import <IOKit/hidsystem/ev_keymap.h>
@@ -28,6 +29,10 @@
 //This will handle signals for us, specifically SIGTERM.
 void handleSIGTERM(int sig) {
 	[NSApp terminate:nil];
+}
+
+static void removeVolumeKeyMappingsOnException(NSException *exception) {
+	[VolumeKeyRemapper removeAllMappings];
 }
 
 #define USE_APPLE_CMD_MODIFIER_MENU_ID 3
@@ -274,6 +279,13 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     // Event tap state
     int _previousKeyCode;
     BOOL _muteDown;
+
+    // Catches the volume keys without an event tap (see VolumeKeyRemapper.h);
+    // nil while the event tap is used.
+    VolumeKeyRemapper* _volumeKeyRemapper;
+    // YES while Shift + Option + a volume key is held: steps are a quarter of
+    // the chosen step, as macOS does for the system volume.
+    BOOL _fineStepKeyHeld;
 }
 
 // Forward declare private methods
@@ -291,6 +303,8 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 - (void)updatePercentages;
 - (bool)createEventTap;
 - (void)handleEventTapDisabledByUser;
+- (BOOL)usesEventTap;
+- (void)handleRemappedVolumeKey:(int)keyCode keyDown:(BOOL)keyDown isRepeat:(BOOL)isRepeat flags:(CGEventFlags)flags;
 
 @end
 
@@ -1210,6 +1224,7 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 - (IBAction)terminate:(id)sender
 {
     [self destroyEventTap];
+    [_volumeKeyRemapper stop];
     
     [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
     
@@ -1521,6 +1536,11 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
     {
         if ([self runningPlayer] == systemAudio && ![systemAudio hasControllableVolume])
         {
+            // Without the event tap the key cannot be handed to macOS: posting
+            // a key needs the permission the remapping avoids. macOS could not
+            // change this device's volume either.
+            if (![self usesEventTap])
+                return;
             if (keyState == 1)
             {
                 // Hand this key off to macOS: re-post the initial press (so a
@@ -1577,6 +1597,35 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
             }
             break;
     }
+}
+
+// A volume key caught by VolumeKeyRemapper. Option + a key used to go to
+// macOS, which opens the Sound settings; Shift + Option + a volume key changed
+// the system volume in quarter steps. Without the event tap Volume Control
+// cannot hand a key to macOS, so it does both itself.
+- (void)handleRemappedVolumeKey:(int)keyCode keyDown:(BOOL)keyDown isRepeat:(BOOL)isRepeat flags:(CGEventFlags)flags
+{
+    BOOL option = (flags & kCGEventFlagMaskAlternate) != 0;
+    BOOL shift  = (flags & kCGEventFlagMaskShift) != 0;
+
+    if (option && !(shift && keyCode != NX_KEYTYPE_MUTE)) {
+        if (keyDown && !isRepeat)
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Sound-Settings.extension"]];
+        return;
+    }
+
+    if (keyDown && !isRepeat)
+        _fineStepKeyHeld = option && shift;
+
+    CGEventFlags keyModifier = (flags & kCGEventFlagMaskCommand) ? NX_COMMANDMASK : 0;
+    [self handleAsynchronouslyTappedEventWithKeyCode:keyCode
+                                            keyState:keyDown
+                                         keyIsRepeat:isRepeat
+                                         keyModifier:keyModifier
+                                    keyboardModifier:flags];
+
+    if (!keyDown)
+        _fineStepKeyHeld = NO;
 }
 
 // Re-post a single system-defined volume/mute key so macOS handles it natively.
@@ -1887,7 +1936,12 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 
 	signal(SIGTERM, handleSIGTERM);
 
-	if ([self tryCreateEventTap]) {
+	// The volume key mapping lasts until the next restart. Remove it if
+	// Volume Control ends without going through -applicationWillTerminate:.
+	atexit_b(^{ [VolumeKeyRemapper removeAllMappings]; });
+	NSSetUncaughtExceptionHandler(&removeVolumeKeyMappingsOnException);
+
+	if (![self usesEventTap] || [self tryCreateEventTap]) {
 		[self completeInitialization];
 	} else {
 		// Not yet trusted, show helper dialog
@@ -1896,6 +1950,19 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 	}
     
     [TahoeVolumeHUD sharedManager].delegate = self;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification
+{
+	[_volumeKeyRemapper stop];
+}
+
+// Volume Control catches the volume keys with an event tap only if the hidden
+// setting UseEventTap is on. Otherwise it remaps them (VolumeKeyRemapper),
+// which needs no permission.
+- (BOOL)usesEventTap
+{
+	return [[NSUserDefaults standardUserDefaults] boolForKey:@"UseEventTap"];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag
@@ -2009,6 +2076,9 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 	[[self systemBtn] setEnabled:false];
 	[self setPlaySoundFeedback:[preferences boolForKey:     @"PlaySoundFeedback"]];
 	[self setStayAheadOfOtherApps:[preferences boolForKey:   @"StayAheadOfOtherApps"]];
+	// Without the event tap, other apps' taps never see the volume keys, so
+	// the option has nothing to do.
+	[[_statusMenu itemWithTag:STAY_AHEAD_ID] setHidden:![self usesEventTap]];
 	[self setControlDisplayVolume:[preferences boolForKey:   @"ControlDisplayVolume"]];
 
 	NSInteger volumeIncSetting = [preferences integerForKey:@"volumeIncrement"];
@@ -2122,7 +2192,27 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
     // macOS still reports it valid and enabled (seen after sleep, issue #43);
     // re-enabling such a tap does not help, and only a new tap does. This is
     // also what the wake handler and the "Enable" menu item rely on.
-    if (enabled) {
+    if (![self usesEventTap]) {
+        // Calling -start again applies the mapping again, as after wake.
+        [self destroyEventTap];
+        if (enabled) {
+            if (!_volumeKeyRemapper) {
+                _volumeKeyRemapper = [[VolumeKeyRemapper alloc] init];
+                __weak AppDelegate *weakSelf = self;
+                _volumeKeyRemapper.handler = ^(int keyCode, BOOL keyDown, BOOL isRepeat, CGEventFlags flags) {
+                    [weakSelf handleRemappedVolumeKey:keyCode keyDown:keyDown isRepeat:isRepeat flags:flags];
+                };
+            }
+            if (![_volumeKeyRemapper start]) {
+                NSLog(@"[Volume Control] Failed to register the volume key hot keys.");
+                [_volumeKeyRemapper stop];
+                enabled = NO;
+            }
+        } else {
+            [_volumeKeyRemapper stop];
+        }
+    } else if (enabled) {
+        [_volumeKeyRemapper stop];
         if (![self createEventTap]) {
             NSLog(@"[Volume Control] Failed to create event tap.");
             enabled = NO;
@@ -2821,6 +2911,14 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 // but nothing changes".
 - (NSString *)eventTapDiagnostics
 {
+    if (![self usesEventTap]) {
+        NSMutableString *r = [NSMutableString string];
+        [r appendFormat:@"Volume keys enabled (menu) : %@\n", [self Tapping] ? @"yes" : @"no"];
+        [r appendString:@"Method                     : key remapping and hot keys (no permission needed)\n"];
+        [r appendString:[_volumeKeyRemapper diagnostics] ?: @"Remapping running          : no\n"];
+        return r;
+    }
+
     BOOL created = (eventTap != NULL);
     BOOL valid   = created && CFMachPortIsValid(eventTap);
     BOOL live    = valid && CGEventTapIsEnabled(eventTap);
@@ -3111,7 +3209,8 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendFormat:@"Mac model      : %@\n\n", [self hardwareModel]];
 
     [r appendString:@"## Permissions\n"];
-    [r appendFormat:@"Accessibility (intercept volume keys) : %@\n", AXIsProcessTrusted() ? @"granted" : @"NOT granted"];
+    [r appendFormat:@"Accessibility (intercept volume keys) : %@%@\n", AXIsProcessTrusted() ? @"granted" : @"NOT granted",
+        [self usesEventTap] ? @"" : @" (not required: UseEventTap is off)"];
     [r appendString:@"Automation (control music players):\n"];
     [r appendFormat:@"  Apple Music : %@\n", [self automationStatusForBundleID:@"com.apple.Music"]];
     [r appendFormat:@"  Spotify     : %@\n", [self automationStatusForBundleID:@"com.spotify.client"]];
@@ -3119,11 +3218,18 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendFormat:@"  Doppler     : %@\n", [self automationStatusForBundleID:@"co.brushedtype.doppler-macos"]];
     [r appendFormat:@"  Swinsian    : %@\n\n", [self automationStatusForBundleID:@"com.swinsian.Swinsian"]];
 
+    if ([self usesEventTap]) {
     [r appendString:@"## Event tap (keyboard volume keys)\n"];
     [r appendString:@"# The event tap is how Volume Control sees the volume keys at all. If it is\n"];
     [r appendString:@"# not receiving keys, nothing below matters: the keys go straight to macOS.\n"];
     [r appendString:@"# \"Last media key seen by tap\" updates on every volume key press. If it\n"];
     [r appendString:@"# does not, the keys do not reach Volume Control.\n\n"];
+    } else {
+    [r appendString:@"## Volume keys\n"];
+    [r appendString:@"# Volume Control remaps the volume keys to F18-F20 and catches those with hot\n"];
+    [r appendString:@"# keys. \"Last volume key received\" updates on every volume key press. If it\n"];
+    [r appendString:@"# does not, the keys do not reach Volume Control.\n\n"];
+    }
     [r appendString:[self eventTapDiagnostics]];
     [r appendString:@"\n"];
 
@@ -3354,7 +3460,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 		if([runningPlayerPtr oldVolume]<0) // if it was not mute
 		{
 			//volume=[musicProgramPnt soundVolume]+_volumeInc*(increase?1:-1);
-			volume += (increase?1:-1)*increment;
+			volume += (increase?1:-1)*(_fineStepKeyHeld ? increment/4.0 : increment);
 		}
 		else // if it was mute
 		{

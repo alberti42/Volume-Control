@@ -1,0 +1,409 @@
+//
+//  VolumeKeyRemapper.m
+//  Volume Control
+//
+
+#import "VolumeKeyRemapper.h"
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#import <IOKit/IOKitLib.h>
+#import <IOKit/hid/IOHIDProperties.h>
+#import <IOKit/hidsystem/ev_keymap.h>
+#import <IOKit/hidsystem/IOHIDEventSystemClient.h>
+#import <IOKit/hidsystem/IOHIDServiceClient.h>
+
+// HID usages, as (page << 32) | usage. Consumer page 0x0C: Volume Increment
+// 0xE9, Volume Decrement 0xEA, Mute 0xE2. Keyboard page 0x07: F18 0x6D,
+// F19 0x6E, F20 0x6F.
+#define HID_USAGE(page, usage) ((((uint64_t)(page)) << 32) | (uint64_t)(usage))
+
+typedef struct {
+    uint64_t src;      // the volume key
+    uint64_t dst;      // the function key it becomes
+    UInt32   virtualKey;
+    int      nxKeyCode;
+} VolumeKeyMapping;
+
+static const VolumeKeyMapping kMappings[] = {
+    { HID_USAGE(0x0C, 0xE9), HID_USAGE(0x07, 0x6F), kVK_F20, NX_KEYTYPE_SOUND_UP   },
+    { HID_USAGE(0x0C, 0xEA), HID_USAGE(0x07, 0x6E), kVK_F19, NX_KEYTYPE_SOUND_DOWN },
+    { HID_USAGE(0x0C, 0xE2), HID_USAGE(0x07, 0x6D), kVK_F18, NX_KEYTYPE_MUTE       },
+};
+static const int kMappingCount = sizeof(kMappings) / sizeof(kMappings[0]);
+
+// Command, Shift, Option, Control: every combination gets its own hot key.
+static const int kModifierCombinations = 16;
+
+static const OSType kHotKeySignature = 'VCvk';
+
+// How often the mapping is checked and applied again. Another app that sets
+// UserKeyMapping (e.g. to remap the brightness keys) replaces the whole list,
+// which drops our entries; so does a keyboard that is reconnected.
+static const NSTimeInterval kCheckInterval = 2.0;
+
+static NSString *const kSrcKey = @kIOHIDKeyboardModifierMappingSrcKey;
+static NSString *const kDstKey = @kIOHIDKeyboardModifierMappingDstKey;
+
+static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
+
+@interface VolumeKeyRemapper ()
+{
+    IOHIDEventSystemClientRef _client;
+    EventHotKeyRef _hotKeys[kMappingCount * kModifierCombinations];
+    EventHandlerRef _hotKeyHandler;
+    IONotificationPortRef _notifyPort;
+    io_iterator_t _serviceIterator;
+    NSTimer *_checkTimer;
+    NSTimer *_repeatTimer;
+    BOOL _sessionActive;
+
+    // For the diagnostics report.
+    int _hotKeysRegistered;
+    int _servicesMapped;
+    NSArray<NSString *> *_conflicts;
+    NSDate *_lastKeyDate;
+    NSUInteger _mappingsReapplied;
+}
+- (void)handleHotKeyEvent:(EventRef)event;
+- (void)applyMappings;
+@end
+
+static OSStatus hotKeyEventHandler(EventHandlerCallRef next, EventRef event, void *userData)
+{
+    [(__bridge VolumeKeyRemapper *)userData handleHotKeyEvent:event];
+    return noErr;
+}
+
+static void serviceMatched(void *refcon, io_iterator_t iterator)
+{
+    // Drain the iterator to re-arm the notification.
+    io_object_t service;
+    while ((service = IOIteratorNext(iterator)))
+        IOObjectRelease(service);
+
+    // The HID service client for a new keyboard can appear a moment after
+    // its IOKit service; apply the mapping now and once more shortly after.
+    VolumeKeyRemapper *remapper = (__bridge VolumeKeyRemapper *)refcon;
+    [remapper applyMappings];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [remapper applyMappings];
+    });
+}
+
+static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
+{
+    return [entry[kSrcKey] unsignedLongLongValue] == src && [entry[kDstKey] unsignedLongLongValue] == dst;
+}
+
+@implementation VolumeKeyRemapper
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _sessionActive = YES;
+        NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+        [nc addObserver:self selector:@selector(sessionDidResignActive:)
+                   name:NSWorkspaceSessionDidResignActiveNotification object:nil];
+        [nc addObserver:self selector:@selector(sessionDidBecomeActive:)
+                   name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
+    [self stop];
+    if (_client)
+        CFRelease(_client);
+}
+
+#pragma mark - Start and stop
+
+- (BOOL)start
+{
+    if (!_client)
+        _client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault);
+
+    if (!_running) {
+        _running = YES;
+        if (!gRunningRemappers)
+            gRunningRemappers = [NSHashTable weakObjectsHashTable];
+        [gRunningRemappers addObject:self];
+
+        [self registerHotKeys];
+        [self watchForNewServices];
+
+        _checkTimer = [NSTimer timerWithTimeInterval:kCheckInterval target:self
+                                            selector:@selector(checkMappings:) userInfo:nil repeats:YES];
+        _checkTimer.tolerance = 0.5;
+        [[NSRunLoop mainRunLoop] addTimer:_checkTimer forMode:NSRunLoopCommonModes];
+    }
+
+    [self applyMappings];
+    return _hotKeysRegistered > 0;
+}
+
+- (void)stop
+{
+    if (!_running)
+        return;
+    _running = NO;
+    [gRunningRemappers removeObject:self];
+
+    [_checkTimer invalidate];
+    _checkTimer = nil;
+    [self cancelRepeat];
+
+    if (_serviceIterator) {
+        IOObjectRelease(_serviceIterator);
+        _serviceIterator = 0;
+    }
+    if (_notifyPort) {
+        IONotificationPortDestroy(_notifyPort);
+        _notifyPort = NULL;
+    }
+
+    for (int i = 0; i < kMappingCount * kModifierCombinations; i++) {
+        if (_hotKeys[i]) {
+            UnregisterEventHotKey(_hotKeys[i]);
+            _hotKeys[i] = NULL;
+        }
+    }
+    _hotKeysRegistered = 0;
+    if (_hotKeyHandler) {
+        RemoveEventHandler(_hotKeyHandler);
+        _hotKeyHandler = NULL;
+    }
+
+    [self removeMappings];
+}
+
++ (void)removeAllMappings
+{
+    for (VolumeKeyRemapper *remapper in gRunningRemappers.allObjects)
+        [remapper removeMappings];
+}
+
+#pragma mark - Session
+
+// The mapping applies to all users. While another user's session is in front
+// (fast user switching), their volume keys must work as usual.
+- (void)sessionDidResignActive:(NSNotification *)note
+{
+    _sessionActive = NO;
+    [self cancelRepeat];
+    [self removeMappings];
+}
+
+- (void)sessionDidBecomeActive:(NSNotification *)note
+{
+    _sessionActive = YES;
+    if (_running)
+        [self applyMappings];
+}
+
+#pragma mark - Mapping
+
+- (NSArray *)keyboardServices
+{
+    NSArray *all = CFBridgingRelease(IOHIDEventSystemClientCopyServices(_client));
+    NSMutableArray *result = [NSMutableArray array];
+    for (id s in all) {
+        IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
+        if (IOHIDServiceClientConformsTo(service, kHIDPage_GenericDesktop, kHIDUsage_GD_Keyboard) ||
+            IOHIDServiceClientConformsTo(service, kHIDPage_Consumer, kHIDUsage_Csmr_ConsumerControl))
+            [result addObject:s];
+    }
+    return result;
+}
+
+static NSString *serviceName(IOHIDServiceClientRef service)
+{
+    NSString *product = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDProductKey)));
+    return product ?: [NSString stringWithFormat:@"service %@", IOHIDServiceClientGetRegistryID(service)];
+}
+
+- (void)applyMappings
+{
+    if (!_running || !_sessionActive || !_client)
+        return;
+
+    int mapped = 0;
+    NSMutableArray *conflicts = [NSMutableArray array];
+    for (id s in [self keyboardServices]) {
+        IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
+        id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
+        NSMutableArray *entries = [current isKindOfClass:[NSArray class]] ? [current mutableCopy] : [NSMutableArray array];
+
+        BOOL changed = NO;
+        for (int m = 0; m < kMappingCount; m++) {
+            NSDictionary *existing = nil;
+            for (NSDictionary *entry in entries) {
+                if ([entry isKindOfClass:[NSDictionary class]] &&
+                    [entry[kSrcKey] unsignedLongLongValue] == kMappings[m].src) {
+                    existing = entry;
+                    break;
+                }
+            }
+            if (existing) {
+                // Another app or the user maps this volume key already: leave it.
+                if (!entryIs(existing, kMappings[m].src, kMappings[m].dst))
+                    [conflicts addObject:[NSString stringWithFormat:@"%@: 0x%llX is mapped to 0x%llX by another app",
+                                          serviceName(service), kMappings[m].src,
+                                          [existing[kDstKey] unsignedLongLongValue]]];
+                continue;
+            }
+            [entries addObject:@{ kSrcKey: @(kMappings[m].src), kDstKey: @(kMappings[m].dst) }];
+            changed = YES;
+        }
+
+        if (changed) {
+            if (IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries))
+                _mappingsReapplied++;
+            else
+                [conflicts addObject:[NSString stringWithFormat:@"%@: setting the mapping failed", serviceName(service)]];
+        }
+        mapped++;
+    }
+    _servicesMapped = mapped;
+    _conflicts = conflicts;
+}
+
+- (void)removeMappings
+{
+    if (!_client)
+        return;
+    for (id s in [self keyboardServices]) {
+        IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
+        id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
+        if (![current isKindOfClass:[NSArray class]])
+            continue;
+        NSMutableArray *entries = [NSMutableArray array];
+        for (NSDictionary *entry in current) {
+            BOOL ours = NO;
+            if ([entry isKindOfClass:[NSDictionary class]])
+                for (int m = 0; m < kMappingCount; m++)
+                    if (entryIs(entry, kMappings[m].src, kMappings[m].dst))
+                        ours = YES;
+            if (!ours)
+                [entries addObject:entry];
+        }
+        if (entries.count != [current count])
+            IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries);
+    }
+}
+
+- (void)checkMappings:(NSTimer *)timer
+{
+    [self applyMappings];
+}
+
+- (void)watchForNewServices
+{
+    _notifyPort = IONotificationPortCreate(MACH_PORT_NULL);
+    if (!_notifyPort)
+        return;
+    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(_notifyPort), kCFRunLoopCommonModes);
+    kern_return_t kr = IOServiceAddMatchingNotification(_notifyPort, kIOFirstMatchNotification,
+                                                        IOServiceMatching("IOHIDEventService"),
+                                                        serviceMatched, (__bridge void *)self, &_serviceIterator);
+    if (kr == KERN_SUCCESS) {
+        // Drain the services that exist now, which arms the notification.
+        io_object_t service;
+        while ((service = IOIteratorNext(_serviceIterator)))
+            IOObjectRelease(service);
+    }
+}
+
+#pragma mark - Hot keys
+
+- (void)registerHotKeys
+{
+    EventTypeSpec types[] = {
+        { kEventClassKeyboard, kEventHotKeyPressed },
+        { kEventClassKeyboard, kEventHotKeyReleased },
+    };
+    InstallApplicationEventHandler(NewEventHandlerUPP(hotKeyEventHandler), 2, types,
+                                   (__bridge void *)self, &_hotKeyHandler);
+
+    _hotKeysRegistered = 0;
+    for (int m = 0; m < kMappingCount; m++) {
+        for (UInt32 c = 0; c < kModifierCombinations; c++) {
+            UInt32 modifiers = ((c & 1) ? cmdKey : 0) | ((c & 2) ? shiftKey : 0) |
+                               ((c & 4) ? optionKey : 0) | ((c & 8) ? controlKey : 0);
+            EventHotKeyID hotKeyID = { kHotKeySignature, (UInt32)(m * kModifierCombinations + c) };
+            EventHotKeyRef ref = NULL;
+            if (RegisterEventHotKey(kMappings[m].virtualKey, modifiers, hotKeyID,
+                                    GetApplicationEventTarget(), 0, &ref) == noErr) {
+                _hotKeys[m * kModifierCombinations + c] = ref;
+                _hotKeysRegistered++;
+            }
+        }
+    }
+}
+
+- (void)handleHotKeyEvent:(EventRef)event
+{
+    EventHotKeyID hotKeyID;
+    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL,
+                          sizeof(hotKeyID), NULL, &hotKeyID) != noErr ||
+        hotKeyID.signature != kHotKeySignature)
+        return;
+
+    int m = (int)(hotKeyID.id / kModifierCombinations);
+    UInt32 c = hotKeyID.id % kModifierCombinations;
+    if (m >= kMappingCount)
+        return;
+
+    CGEventFlags flags = ((c & 1) ? kCGEventFlagMaskCommand : 0) | ((c & 2) ? kCGEventFlagMaskShift : 0) |
+                         ((c & 4) ? kCGEventFlagMaskAlternate : 0) | ((c & 8) ? kCGEventFlagMaskControl : 0);
+    int keyCode = kMappings[m].nxKeyCode;
+    BOOL keyDown = (GetEventKind(event) == kEventHotKeyPressed);
+
+    _lastKeyDate = [NSDate date];
+    [self cancelRepeat];
+
+    if (self.handler)
+        self.handler(keyCode, keyDown, NO, flags);
+
+    // A hot key sends one press and one release, without auto-repeats. The
+    // volume keys ramp while held: send one repeat after the system's
+    // key-repeat delay, as a tapped key event would. The mute key does not
+    // repeat.
+    if (keyDown && keyCode != NX_KEYTYPE_MUTE) {
+        __weak VolumeKeyRemapper *weakSelf = self;
+        _repeatTimer = [NSTimer timerWithTimeInterval:[NSEvent keyRepeatDelay] repeats:NO block:^(NSTimer *t) {
+            VolumeKeyRemapper *strongSelf = weakSelf;
+            if (strongSelf && strongSelf.handler)
+                strongSelf.handler(keyCode, YES, YES, flags);
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:_repeatTimer forMode:NSRunLoopCommonModes];
+    }
+}
+
+- (void)cancelRepeat
+{
+    [_repeatTimer invalidate];
+    _repeatTimer = nil;
+}
+
+#pragma mark - Diagnostics
+
+- (NSString *)diagnostics
+{
+    NSMutableString *r = [NSMutableString string];
+    [r appendFormat:@"Remapping running          : %@\n", _running ? @"yes" : @"no"];
+    [r appendFormat:@"Session active             : %@\n", _sessionActive ? @"yes" : @"no"];
+    [r appendFormat:@"Keyboard services mapped   : %d\n", _servicesMapped];
+    [r appendFormat:@"Mapping applied (times)    : %lu\n", (unsigned long)_mappingsReapplied];
+    [r appendFormat:@"Hot keys registered        : %d of %d\n", _hotKeysRegistered, kMappingCount * kModifierCombinations];
+    [r appendFormat:@"Last volume key received   : %@\n", _lastKeyDate
+        ? [NSString stringWithFormat:@"%.0f s ago", -[_lastKeyDate timeIntervalSinceNow]]
+        : @"none since Volume Control started"];
+    for (NSString *conflict in _conflicts)
+        [r appendFormat:@"Conflict                   : %@\n", conflict];
+    return r;
+}
+
+@end
