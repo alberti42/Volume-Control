@@ -117,8 +117,9 @@
 	// Raising the volume above 0 should also clear any active mute, matching
 	// the behavior of the native macOS volume keys. We intentionally do NOT set
 	// the mute flag when the level reaches 0: a scalar of 0 already produces
-	// silence, and muting here would conflate "user lowered the volume to 0%"
-	// with an explicit device mute (handled separately via the mute key). On
+	// silence on most setups, and muting here would conflate "user lowered the
+	// volume to 0%" with an explicit device mute, which the mute key sets
+	// (-setMuted:, called from -[AppDelegate MuteVol]). On
 	// hardware that keeps mute and scalar independent, forcing a mute at 0%
 	// could otherwise leave the device stuck muted after the volume is raised
 	// again.
@@ -177,6 +178,26 @@
 		} else {
 			NSLog(@"No controllable volume (master or per-channel) for device 0x%0x", defaultOutputDeviceID);
 		}
+	}
+}
+
+- (void)setMuted:(bool)muted
+{
+	AudioDeviceID defaultOutputDeviceID = [self getDefaultOutputDevice];
+
+	AudioObjectPropertyAddress mutePropertyAddress = {
+		kAudioDevicePropertyMute,
+		kAudioDevicePropertyScopeOutput,
+		kAudioObjectPropertyElementMain
+	};
+
+	UInt32 mute = muted ? 1 : 0;
+	OSStatus result = AudioObjectSetPropertyData(defaultOutputDeviceID,
+												 &mutePropertyAddress,
+												 0, NULL,
+												 sizeof(mute), &mute);
+	if (result != noErr) {
+		NSLog(@"Failed to %@ device 0x%0x", muted ? @"mute" : @"unmute", defaultOutputDeviceID);
 	}
 }
 

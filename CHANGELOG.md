@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Option + a volume or mute key still opens the Sound settings. Shift + Option + a volume key still changes the volume in quarter steps, now of the player whose volume Volume Control changes, not of the system volume.
 - When the output device's volume cannot be changed by macOS (the speakers of most monitors and TVs), the volume keys do nothing. Volume Control no longer passes them on to macOS or to an app such as BetterDisplay. Turn on **Control display volume** to change such a display's volume.
 
+### Fixed
+
+- The mute key left a faint sound on the system output during a Zoom call, because it only set the volume to 0. It now also mutes the output device, as macOS's mute key does. Lowering the volume to 0 % with the volume keys still leaves the device unmuted.
+
 ### Removed
 
 - **Stay ahead of other apps**: other apps no longer receive the volume keys while Volume Control runs.

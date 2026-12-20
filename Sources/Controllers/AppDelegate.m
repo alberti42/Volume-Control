@@ -1715,12 +1715,18 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 
 			[runningPlayerPtr setOldVolume:volume];
 			[runningPlayerPtr setCurrentVolume:0];
+			// A volume scalar of 0 is not silent on every setup (heard during
+			// a Zoom call): set the device's mute flag too, as macOS's mute key
+			// does. Unmuting sets a volume above 0, which clears the flag.
+			if (runningPlayerPtr == systemAudio)
+				[systemAudio setMuted:YES];
 			if (runningPlayerPtr == spotifast && [spotifast volumeReadTimedOut])
 				return;
 
 			if (_LockSystemAndPlayerVolume && runningPlayerPtr != systemAudio) {
 				[systemAudio setOldVolume:[systemAudio currentVolume]];
 				[systemAudio setCurrentVolume:0];
+				[systemAudio setMuted:YES];
 			}
 
             if(!_hideVolumeWindow){

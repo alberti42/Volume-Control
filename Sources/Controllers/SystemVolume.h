@@ -18,6 +18,11 @@
 
 -(id)init;
 -(bool)isMuted;
+// Sets the default output device's mute flag. The mute key uses it: a volume
+// scalar of 0 alone is not silent on every setup (issue fixed in f25fe72; heard
+// again during a Zoom call on macOS 27.3). -setCurrentVolume: with a volume
+// above 0 clears the flag.
+-(void)setMuted:(bool)muted;
 -(bool)hasControllableVolume;
 -(NSString *)getDefaultOutputDeviceName;
 // Unique ID of the default output device (kAudioDevicePropertyDeviceUID), or
