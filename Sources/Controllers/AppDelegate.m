@@ -2370,7 +2370,9 @@ static NSString *shortcutPreferenceKey(int keyCode)
 
     [_stayAheadTimer invalidate];
     _stayAheadTimer = nil;
-    if (enabled) {
+    // Only an event tap can fall behind another app's tap. With the remapping
+    // (UseEventTap off) no app sees the volume keys, so the check is not run.
+    if (enabled && [self usesEventTap]) {
         _stayAheadRecreations     = 0;
         _stayAheadFirstRecreation = nil;
         _stayAheadRecent          = [NSMutableArray array];
@@ -2478,6 +2480,15 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
     return @[[self displayAppNamed:@"BetterDisplay"], [self displayAppNamed:@"Lunar"]];
 }
 
+// YES while Volume Control handles the volume keys: Enable is on and
+// "Respond to the volume keys" is ticked. Only then does a display app that
+// handles the volume keys itself compete with Volume Control; otherwise the
+// keys are left to macOS and to that app.
+- (BOOL)catchesVolumeKeys
+{
+    return [self Tapping] && [self respondsToVolumeKeys];
+}
+
 - (NSString *)volumeKeysWarningForApp:(id<DisplayVolumeApp>)app
 {
     return [NSString stringWithFormat:@"\"%@\" is on in %@'s settings. Turn it off, so that only "
@@ -2560,7 +2571,7 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
         }
         [view addSubview:link];
 
-        if (installed && [app listensToVolumeKeys]) {
+        if (installed && [app listensToVolumeKeys] && [self catchesVolumeKeys]) {
             NSTextField *warning = [NSTextField wrappingLabelWithString:
                 [NSString stringWithFormat:@"⚠️ %@", [self volumeKeysWarningForApp:app]]];
             warning.font = small;
@@ -2800,13 +2811,13 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
         id<DisplayVolumeApp> app = [self displayApp];
         if (![app isInstalled])
             problem = [NSString stringWithFormat:@"%@ is not installed.", app.name];
-        else if ([app listensToVolumeKeys])
+        else if ([app listensToVolumeKeys] && [self catchesVolumeKeys])
             problem = [self volumeKeysWarningForApp:app];
         else if (![app isRunning])
             problem = [NSString stringWithFormat:@"%@ is not running.", app.name];
         else
             for (id<DisplayVolumeApp> other in [self displayApps])
-                if (other != app && [other isRunning] && [other listensToVolumeKeys])
+                if (other != app && [other isRunning] && [other listensToVolumeKeys] && [self catchesVolumeKeys])
                     problem = [self volumeKeysWarningForApp:other];
     }
     item.title = problem ? @"⚠️ Control display volume..." : @"Control display volume...";
