@@ -228,7 +228,7 @@ static const int kKeys[] = { NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN, NX_KEYT
 
 - (instancetype)initWithDelegate:(id<KeyboardShortcutsDelegate>)delegate
 {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 260)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 360, 200)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
@@ -249,7 +249,7 @@ static NSTextField *wrappingLabel(NSString *text)
     NSTextField *label = [NSTextField wrappingLabelWithString:text];
     label.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     label.textColor = [NSColor secondaryLabelColor];
-    label.preferredMaxLayoutWidth = 380;
+    label.preferredMaxLayoutWidth = 320;
     return label;
 }
 
@@ -260,13 +260,18 @@ static NSTextField *wrappingLabel(NSString *text)
     _volumeKeysCheckbox.state = [_delegate respondsToVolumeKeys] ? NSControlStateValueOn : NSControlStateValueOff;
     NSTextField *volumeKeysNote = wrappingLabel(@"When off, macOS handles the volume keys, and Volume Control responds only to the shortcuts below.");
 
-    NSGridView *grid = [NSGridView gridViewWithNumberOfColumns:3 rows:0];
-    grid.rowSpacing = 8;
-    grid.columnSpacing = 8;
+    // One row per action: label, field, remove button, centred vertically.
+    // The labels share the width of the widest one, so the fields line up.
     NSArray *titles = @[@"Volume up:", @"Volume down:", @"Mute:"];
+    CGFloat labelWidth = 0;
+    for (NSString *t in titles)
+        labelWidth = MAX(labelWidth, ceil([NSTextField labelWithString:t].fittingSize.width));
+
+    NSMutableArray *rows = [NSMutableArray array];
     for (int i = 0; i < 3; i++) {
         int keyCode = kKeys[i];
         NSTextField *title = [NSTextField labelWithString:titles[i]];
+        title.alignment = NSTextAlignmentRight;
         VCShortcutField *field = [[VCShortcutField alloc] initWithFrame:NSMakeRect(0, 0, 170, 24)];
         field.shortcut = [_delegate shortcutForVolumeKey:keyCode];
         __weak KeyboardShortcutsWindowController *weakSelf = self;
@@ -284,24 +289,36 @@ static NSTextField *wrappingLabel(NSString *text)
         clear.bordered = NO;
         clear.tag = keyCode;
         clear.toolTip = @"Remove shortcut";
-        [grid addRowWithViews:@[title, field, clear]];
+        clear.contentTintColor = [NSColor tertiaryLabelColor];
+
+        NSStackView *row = [NSStackView stackViewWithViews:@[title, field, clear]];
+        row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        row.alignment = NSLayoutAttributeCenterY;
+        row.spacing = 8;
+        [NSLayoutConstraint activateConstraints:@[
+            [title.widthAnchor constraintEqualToConstant:labelWidth],
+            [field.widthAnchor constraintEqualToConstant:170],
+            [field.heightAnchor constraintEqualToConstant:24],
+        ]];
+        [rows addObject:row];
     }
-    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-    grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
-    for (NSInteger r = 0; r < grid.numberOfRows; r++)
-        [grid rowAtIndex:r].yPlacement = NSGridCellPlacementCenter;
+    NSStackView *grid = [NSStackView stackViewWithViews:rows];
+    grid.orientation = NSUserInterfaceLayoutOrientationVertical;
+    grid.alignment = NSLayoutAttributeLeading;
+    grid.spacing = 8;
 
     NSTextField *rules = wrappingLabel(@"Click a field and press the keys. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. Escape cancels; Delete removes the shortcut. Holding a shortcut changes the volume continuously, as holding a volume key does.");
 
     _statusLabel = wrappingLabel(@"");
     _statusLabel.textColor = [NSColor systemRedColor];
+    _statusLabel.hidden = YES;   // the stack view leaves out hidden views
 
     NSStackView *stack = [NSStackView stackViewWithViews:@[_volumeKeysCheckbox, volumeKeysNote, grid, rules, _statusLabel]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 12;
     [stack setCustomSpacing:4 afterView:_volumeKeysCheckbox];
-    [stack setCustomSpacing:18 afterView:volumeKeysNote];
+    [stack setCustomSpacing:16 afterView:volumeKeysNote];
     stack.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -312,7 +329,7 @@ static NSTextField *wrappingLabel(NSString *text)
         [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [stack.topAnchor constraintEqualToAnchor:content.topAnchor],
         [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
-        [stack.widthAnchor constraintEqualToConstant:420],
+        [stack.widthAnchor constraintEqualToConstant:360],
     ]];
     self.window.initialFirstResponder = _volumeKeysCheckbox;
 }
@@ -323,15 +340,21 @@ static NSTextField *wrappingLabel(NSString *text)
     _volumeKeysCheckbox.state = [_delegate respondsToVolumeKeys] ? NSControlStateValueOn : NSControlStateValueOff;
     for (NSNumber *key in _fields)
         _fields[key].shortcut = [_delegate shortcutForVolumeKey:key.intValue];
-    _statusLabel.stringValue = @"";
+    [self setStatus:@""];
     [super showWindow:sender];
     [self.window makeFirstResponder:nil];
+}
+
+- (void)setStatus:(NSString *)text
+{
+    _statusLabel.stringValue = text;
+    _statusLabel.hidden = (text.length == 0);
 }
 
 - (void)toggleVolumeKeys:(NSButton *)sender
 {
     [_delegate setRespondsToVolumeKeys:(sender.state == NSControlStateValueOn)];
-    _statusLabel.stringValue = @"";
+    [self setStatus:@""];
 }
 
 - (void)clearShortcut:(NSButton *)sender
@@ -356,17 +379,17 @@ static NSTextField *wrappingLabel(NSString *text)
         UInt32 modifiers = [shortcut[@"modifiers"] unsignedIntValue];
         NSString *text = VCShortcutDescription(shortcut);
         if (!(modifiers & (cmdKey | optionKey | controlKey)) && !isFunctionKey(key)) {
-            _statusLabel.stringValue = [NSString stringWithFormat:@"%@ needs ⌘, ⌥ or ⌃: without them, the key could no longer be typed.", text];
+            [self setStatus:[NSString stringWithFormat:@"%@ needs ⌘, ⌥ or ⌃: without them, the key could no longer be typed.", text]];
             return NO;
         }
         if ([_delegate respondsToVolumeKeys] &&
             (key == kVK_F18 || key == kVK_F19 || key == kVK_F20)) {
-            _statusLabel.stringValue = [NSString stringWithFormat:@"%@ is used for the volume keys while Volume Control responds to them.", text];
+            [self setStatus:[NSString stringWithFormat:@"%@ is used for the volume keys while Volume Control responds to them.", text]];
             return NO;
         }
         for (NSNumber *other in _fields) {
             if (other.intValue != keyCode && [_fields[other].shortcut isEqualToDictionary:shortcut]) {
-                _statusLabel.stringValue = [NSString stringWithFormat:@"%@ is already used for another action.", text];
+                [self setStatus:[NSString stringWithFormat:@"%@ is already used for another action.", text]];
                 return NO;
             }
         }
@@ -374,12 +397,12 @@ static NSTextField *wrappingLabel(NSString *text)
 
     NSString *error = [_delegate setShortcut:shortcut forVolumeKey:keyCode];
     if (error) {
-        _statusLabel.stringValue = error;
+        [self setStatus:error];
         return NO;
     }
     _fields[@(keyCode)].shortcut = shortcut;
     _fields[@(keyCode)].needsDisplay = YES;
-    _statusLabel.stringValue = @"";
+    [self setStatus:@""];
     return YES;
 }
 
