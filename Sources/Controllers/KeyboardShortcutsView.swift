@@ -18,6 +18,9 @@ import SwiftUI
 @objc(KeyboardShortcutsModel) @MainActor
 public final class KeyboardShortcutsModel: NSObject, ObservableObject {
     @objc public var respondsToVolumeKeys = true { willSet { objectWillChange.send() } }
+    /// Why the volume keys may not reach Volume Control; empty when nothing
+    /// takes them.
+    @objc public var warning = "" { willSet { objectWillChange.send() } }
     /// The reason the last shortcut was refused; empty when there is none.
     @objc public var status = "" { willSet { objectWillChange.send() } }
     private var texts: [Int32: String] = [:]
@@ -65,6 +68,10 @@ struct KeyboardShortcutsView: View {
                                      set: { model.onRespondsToVolumeKeysChanged?($0) })) {
                     Text("Respond to the volume keys")
                     Text("When off, macOS handles the volume keys, and Volume Control responds only to the shortcuts below.")
+                }
+                if !model.warning.isEmpty {
+                    Label(model.warning, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
                 }
             }
 

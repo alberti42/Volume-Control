@@ -2489,6 +2489,33 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
     return [self Tapping] && [self respondsToVolumeKeys];
 }
 
+// Why the volume keys may not reach Volume Control, or nil. Only while
+// Volume Control handles them: BetterDisplay or Lunar runs and handles them
+// itself (read from its settings), or the key mapping shows another app
+// (VolumeKeyRemapper -conflicts).
+- (nullable NSString *)volumeKeysConflict
+{
+    if (![self catchesVolumeKeys])
+        return nil;
+    for (id<DisplayVolumeApp> app in [self displayApps])
+        if ([app isRunning] && [app listensToVolumeKeys])
+            return [self volumeKeysWarningForApp:app];
+    if (_volumeKeyRemapper.conflicts.count > 0)
+        return @"Another app also catches the volume keys, so they may not reach Volume Control. "
+               @"Copy Diagnostics lists its key mappings under \"Volume keys\".";
+    return nil;
+}
+
+// Marks "Keyboard Shortcuts..." with ⚠️ while another app takes the volume
+// keys; the tooltip, and the Keyboard Shortcuts window, say which.
+- (void)updateKeyboardShortcutsMenuItem
+{
+    NSMenuItem *item = [_statusMenu itemWithTag:KEYBOARD_SHORTCUTS_ID];
+    NSString *conflict = [self volumeKeysConflict];
+    item.title = conflict ? @"⚠️ Keyboard Shortcuts..." : @"Keyboard Shortcuts...";
+    item.toolTip = conflict;
+}
+
 - (NSString *)volumeKeysWarningForApp:(id<DisplayVolumeApp>)app
 {
     return [NSString stringWithFormat:@"\"%@\" is on in %@'s settings. Turn it off, so that only "
@@ -2811,14 +2838,10 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
         id<DisplayVolumeApp> app = [self displayApp];
         if (![app isInstalled])
             problem = [NSString stringWithFormat:@"%@ is not installed.", app.name];
-        else if ([app listensToVolumeKeys] && [self catchesVolumeKeys])
-            problem = [self volumeKeysWarningForApp:app];
         else if (![app isRunning])
             problem = [NSString stringWithFormat:@"%@ is not running.", app.name];
-        else
-            for (id<DisplayVolumeApp> other in [self displayApps])
-                if (other != app && [other isRunning] && [other listensToVolumeKeys] && [self catchesVolumeKeys])
-                    problem = [self volumeKeysWarningForApp:other];
+        // An app that takes the volume keys is shown on "Keyboard Shortcuts..."
+        // (-updateKeyboardShortcutsMenuItem).
     }
     item.title = problem ? @"⚠️ Control display volume..." : @"Control display volume...";
     item.toolTip = problem;
@@ -4060,6 +4083,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
 {
 	[self updatePercentages];
 	[self updateControlDisplayVolumeMenuItem];
+	[self updateKeyboardShortcutsMenuItem];
 	[self refreshMenuDisplayVolume];
 
 	if(!_Tapping)

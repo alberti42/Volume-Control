@@ -66,7 +66,8 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
     // For the diagnostics report.
     int _hotKeysRegistered;
     int _servicesMapped;
-    NSArray<NSString *> *_conflicts;
+    NSArray<NSString *> *_conflicts;   // signs of another app catching the volume keys
+    NSArray<NSString *> *_errors;      // mappings macOS did not accept
     NSDate *_lastKeyDate;
     NSUInteger _mappingsReapplied;
 }
@@ -94,6 +95,30 @@ static void serviceMatched(void *refcon, io_iterator_t iterator)
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [remapper applyMappings];
     });
+}
+
+static BOOL isOurSrc(uint64_t usage)
+{
+    for (int m = 0; m < kMappingCount; m++)
+        if (kMappings[m].src == usage)
+            return YES;
+    return NO;
+}
+
+static BOOL isOurDst(uint64_t usage)
+{
+    for (int m = 0; m < kMappingCount; m++)
+        if (kMappings[m].dst == usage)
+            return YES;
+    return NO;
+}
+
+// "F18" for keyboard-page usages 0x68-0x73 (F13-F24), else the usage in hex.
+static NSString *usageName(uint64_t usage)
+{
+    if ((usage >> 32) == 0x07 && (usage & 0xFFFFFFFF) >= 0x68 && (usage & 0xFFFFFFFF) <= 0x73)
+        return [NSString stringWithFormat:@"F%llu", (usage & 0xFFFFFFFF) - 0x68 + 13];
+    return [NSString stringWithFormat:@"0x%llX", usage];
 }
 
 static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
@@ -242,6 +267,7 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 
     int mapped = 0;
     NSMutableArray *conflicts = [NSMutableArray array];
+    NSMutableArray *errors = [NSMutableArray array];
     for (id s in [self keyboardServices]) {
         IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
         id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
@@ -260,9 +286,9 @@ static NSString *serviceName(IOHIDServiceClientRef service)
             if (existing) {
                 // Another app or the user maps this volume key already: leave it.
                 if (!entryIs(existing, kMappings[m].src, kMappings[m].dst))
-                    [conflicts addObject:[NSString stringWithFormat:@"%@: 0x%llX is mapped to 0x%llX by another app",
+                    [conflicts addObject:[NSString stringWithFormat:@"%@: 0x%llX is mapped to %@ by another app",
                                           serviceName(service), kMappings[m].src,
-                                          [existing[kDstKey] unsignedLongLongValue]]];
+                                          usageName([existing[kDstKey] unsignedLongLongValue])]];
                 continue;
             }
             [entries addObject:@{ kSrcKey: @(kMappings[m].src), kDstKey: @(kMappings[m].dst) }];
@@ -273,12 +299,26 @@ static NSString *serviceName(IOHIDServiceClientRef service)
             if (IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries))
                 _mappingsReapplied++;
             else
-                [conflicts addObject:[NSString stringWithFormat:@"%@: setting the mapping failed", serviceName(service)]];
+                [errors addObject:[NSString stringWithFormat:@"%@: setting the mapping failed", serviceName(service)]];
+        }
+
+        // Another key mapped to F18-F20: the app that mapped it catches that
+        // function key as well, and may get it first (BetterDisplay maps the
+        // keyboard-page volume keys 0x700000080/81 to F20/F19).
+        for (NSDictionary *entry in entries) {
+            if (![entry isKindOfClass:[NSDictionary class]])
+                continue;
+            uint64_t src = [entry[kSrcKey] unsignedLongLongValue];
+            uint64_t dst = [entry[kDstKey] unsignedLongLongValue];
+            if (!isOurSrc(src) && isOurDst(dst))
+                [conflicts addObject:[NSString stringWithFormat:@"%@: 0x%llX is mapped to %@ by another app, which catches %@ too",
+                                      serviceName(service), src, usageName(dst), usageName(dst)]];
         }
         mapped++;
     }
     _servicesMapped = mapped;
     _conflicts = conflicts;
+    _errors = errors;
 }
 
 - (void)removeMappings
@@ -290,12 +330,22 @@ static NSString *serviceName(IOHIDServiceClientRef service)
         id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
         if (![current isKindOfClass:[NSArray class]])
             continue;
+        // An entry identical to ours stays if another key on the same
+        // keyboard maps to the same function key: then another app catches
+        // that key and may have written the identical entry too (BetterDisplay
+        // does). Removing it would take the volume key from that app.
+        NSMutableSet<NSNumber *> *dstsUsedByOthers = [NSMutableSet set];
+        for (NSDictionary *entry in current)
+            if ([entry isKindOfClass:[NSDictionary class]] && !isOurSrc([entry[kSrcKey] unsignedLongLongValue]))
+                [dstsUsedByOthers addObject:@([entry[kDstKey] unsignedLongLongValue])];
+
         NSMutableArray *entries = [NSMutableArray array];
         for (NSDictionary *entry in current) {
             BOOL ours = NO;
             if ([entry isKindOfClass:[NSDictionary class]])
                 for (int m = 0; m < kMappingCount; m++)
-                    if (entryIs(entry, kMappings[m].src, kMappings[m].dst))
+                    if (entryIs(entry, kMappings[m].src, kMappings[m].dst) &&
+                        ![dstsUsedByOthers containsObject:@(kMappings[m].dst)])
                         ours = YES;
             if (!ours)
                 [entries addObject:entry];
@@ -303,6 +353,11 @@ static NSString *serviceName(IOHIDServiceClientRef service)
         if (entries.count != [current count])
             IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries);
     }
+}
+
+- (NSArray<NSString *> *)conflicts
+{
+    return (_running && _remapsVolumeKeys) ? (_conflicts ?: @[]) : @[];
 }
 
 - (void)checkMappings:(NSTimer *)timer
@@ -500,7 +555,9 @@ static NSString *serviceName(IOHIDServiceClientRef service)
             _shortcutRegistered[m] ? @"registered" : (_shortcutsPaused ? @"paused" : @"NOT registered")];
     }
     for (NSString *conflict in _conflicts)
-        [r appendFormat:@"Conflict                   : %@\n", conflict];
+        [r appendFormat:@"Other app's mapping        : %@\n", conflict];
+    for (NSString *error in _errors)
+        [r appendFormat:@"Error                      : %@\n", error];
     return r;
 }
 

@@ -65,6 +65,12 @@ typedef void (^VolumeKeyHandler)(int keyCode, BOOL keyDown, BOOL isRepeat, CGEve
 /// an exception handler or atexit().
 + (void)removeAllMappings;
 
+/// Signs that another app also catches the volume keys, found in the
+/// mapping at the last check (every 2 s): a volume key mapped to another key,
+/// or another key mapped to F18-F20. Empty unless the volume keys are
+/// remapped.
+@property (nonatomic, readonly) NSArray<NSString *> *conflicts;
+
 /// Plain-text state for the diagnostics report.
 - (NSString *)diagnostics;
 

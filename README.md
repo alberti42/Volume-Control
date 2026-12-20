@@ -123,7 +123,7 @@ Volume Control does not need the Accessibility permission, which macOS 27.3 call
 
 **The volume keys do nothing after Volume Control crashed or was force-quit.** The remapping of the volume keys lasts until Volume Control removes it or the Mac restarts. Open Volume Control again and quit it from its menu, or restart the Mac.
 
-**Another app also handles the volume keys.** While Volume Control runs, other apps do not receive the volume keys. If another app remaps the volume keys itself, Volume Control leaves that remapping alone, and **Copy Diagnostics...** lists it as a conflict.
+**Another app takes the volume keys.** An app that remaps the volume keys itself, as BetterDisplay does with "Listen to native audio keys" and Lunar with "Listen for volume keys", can get them before Volume Control. Volume Control leaves that app's remapping alone and shows ⚠️ on **Keyboard Shortcuts...** in the menu; the Keyboard Shortcuts window says which app. Turn that setting off in the other app, or untick **Respond to the volume keys** to leave the volume keys to it. **Copy Diagnostics...** lists the other app's key mappings under "Volume keys".
 
 The two items below apply only with `defaults write io.alberti42.VolumeControl UseEventTap -bool YES`, which makes Volume Control catch the volume keys with an event tap and the Accessibility permission, as before.
 

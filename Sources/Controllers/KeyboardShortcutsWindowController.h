@@ -23,6 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)setShortcut:(nullable NSDictionary *)shortcut forVolumeKey:(int)keyCode;
 /// YES while a shortcut field records: the shortcuts must not be caught.
 - (void)setRecordingShortcut:(BOOL)recording;
+/// Why the volume keys may not reach Volume Control (another app takes
+/// them), or nil.
+- (nullable NSString *)volumeKeysConflict;
 @end
 
 @interface KeyboardShortcutsWindowController : NSWindowController <NSWindowDelegate>
