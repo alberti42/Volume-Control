@@ -36,6 +36,10 @@ static const int kModifierCombinations = 16;
 
 static const OSType kHotKeySignature = 'VCvk';
 
+// Hot key IDs from this value on are the user's shortcuts; below it, the
+// remapped volume keys.
+static const UInt32 kShortcutHotKeyBase = 1000;
+
 // How often the mapping is checked and applied again. Another app that sets
 // UserKeyMapping (e.g. to remap the brightness keys) replaces the whole list,
 // which drops our entries; so does a keyboard that is reconnected.
@@ -50,6 +54,8 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
 {
     IOHIDEventSystemClientRef _client;
     EventHotKeyRef _hotKeys[kMappingCount * kModifierCombinations];
+    EventHotKeyRef _shortcutHotKeys[kMappingCount];   // index as kMappings
+    BOOL _shortcutRegistered[kMappingCount];
     EventHandlerRef _hotKeyHandler;
     IONotificationPortRef _notifyPort;
     io_iterator_t _serviceIterator;
@@ -101,6 +107,8 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 {
     if ((self = [super init])) {
         _sessionActive = YES;
+        _remapsVolumeKeys = YES;
+        _shortcuts = @{};
         NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
         [nc addObserver:self selector:@selector(sessionDidResignActive:)
                    name:NSWorkspaceSessionDidResignActiveNotification object:nil];
@@ -131,6 +139,12 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
             gRunningRemappers = [NSHashTable weakObjectsHashTable];
         [gRunningRemappers addObject:self];
 
+        EventTypeSpec types[] = {
+            { kEventClassKeyboard, kEventHotKeyPressed },
+            { kEventClassKeyboard, kEventHotKeyReleased },
+        };
+        InstallApplicationEventHandler(NewEventHandlerUPP(hotKeyEventHandler), 2, types,
+                                       (__bridge void *)self, &_hotKeyHandler);
         [self registerHotKeys];
         [self watchForNewServices];
 
@@ -140,8 +154,11 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         [[NSRunLoop mainRunLoop] addTimer:_checkTimer forMode:NSRunLoopCommonModes];
     }
 
-    [self applyMappings];
-    return _hotKeysRegistered > 0;
+    if (_remapsVolumeKeys)
+        [self applyMappings];
+    else
+        [self removeMappings];
+    return !_remapsVolumeKeys || _hotKeysRegistered > 0;
 }
 
 - (void)stop
@@ -164,13 +181,7 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         _notifyPort = NULL;
     }
 
-    for (int i = 0; i < kMappingCount * kModifierCombinations; i++) {
-        if (_hotKeys[i]) {
-            UnregisterEventHotKey(_hotKeys[i]);
-            _hotKeys[i] = NULL;
-        }
-    }
-    _hotKeysRegistered = 0;
+    [self unregisterHotKeys];
     if (_hotKeyHandler) {
         RemoveEventHandler(_hotKeyHandler);
         _hotKeyHandler = NULL;
@@ -226,7 +237,7 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 
 - (void)applyMappings
 {
-    if (!_running || !_sessionActive || !_client)
+    if (!_running || !_sessionActive || !_client || !_remapsVolumeKeys)
         return;
 
     int mapped = 0;
@@ -320,27 +331,98 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 
 - (void)registerHotKeys
 {
-    EventTypeSpec types[] = {
-        { kEventClassKeyboard, kEventHotKeyPressed },
-        { kEventClassKeyboard, kEventHotKeyReleased },
-    };
-    InstallApplicationEventHandler(NewEventHandlerUPP(hotKeyEventHandler), 2, types,
-                                   (__bridge void *)self, &_hotKeyHandler);
-
     _hotKeysRegistered = 0;
-    for (int m = 0; m < kMappingCount; m++) {
-        for (UInt32 c = 0; c < kModifierCombinations; c++) {
-            UInt32 modifiers = ((c & 1) ? cmdKey : 0) | ((c & 2) ? shiftKey : 0) |
-                               ((c & 4) ? optionKey : 0) | ((c & 8) ? controlKey : 0);
-            EventHotKeyID hotKeyID = { kHotKeySignature, (UInt32)(m * kModifierCombinations + c) };
-            EventHotKeyRef ref = NULL;
-            if (RegisterEventHotKey(kMappings[m].virtualKey, modifiers, hotKeyID,
-                                    GetApplicationEventTarget(), 0, &ref) == noErr) {
-                _hotKeys[m * kModifierCombinations + c] = ref;
-                _hotKeysRegistered++;
+    if (_remapsVolumeKeys) {
+        for (int m = 0; m < kMappingCount; m++) {
+            for (UInt32 c = 0; c < kModifierCombinations; c++) {
+                UInt32 modifiers = ((c & 1) ? cmdKey : 0) | ((c & 2) ? shiftKey : 0) |
+                                   ((c & 4) ? optionKey : 0) | ((c & 8) ? controlKey : 0);
+                EventHotKeyID hotKeyID = { kHotKeySignature, (UInt32)(m * kModifierCombinations + c) };
+                EventHotKeyRef ref = NULL;
+                if (RegisterEventHotKey(kMappings[m].virtualKey, modifiers, hotKeyID,
+                                        GetApplicationEventTarget(), 0, &ref) == noErr) {
+                    _hotKeys[m * kModifierCombinations + c] = ref;
+                    _hotKeysRegistered++;
+                }
             }
         }
     }
+
+    for (int m = 0; m < kMappingCount; m++) {
+        _shortcutRegistered[m] = NO;
+        NSDictionary *shortcut = _shortcuts[@(kMappings[m].nxKeyCode)];
+        if (!shortcut || _shortcutsPaused)
+            continue;
+        EventHotKeyID hotKeyID = { kHotKeySignature, kShortcutHotKeyBase + (UInt32)m };
+        EventHotKeyRef ref = NULL;
+        if (RegisterEventHotKey([shortcut[@"keyCode"] unsignedIntValue], [shortcut[@"modifiers"] unsignedIntValue],
+                                hotKeyID, GetApplicationEventTarget(), 0, &ref) == noErr) {
+            _shortcutHotKeys[m] = ref;
+            _shortcutRegistered[m] = YES;
+        }
+    }
+}
+
+- (void)unregisterHotKeys
+{
+    [self cancelRepeat];
+    for (int i = 0; i < kMappingCount * kModifierCombinations; i++) {
+        if (_hotKeys[i]) {
+            UnregisterEventHotKey(_hotKeys[i]);
+            _hotKeys[i] = NULL;
+        }
+    }
+    _hotKeysRegistered = 0;
+    for (int m = 0; m < kMappingCount; m++) {
+        if (_shortcutHotKeys[m]) {
+            UnregisterEventHotKey(_shortcutHotKeys[m]);
+            _shortcutHotKeys[m] = NULL;
+        }
+    }
+}
+
+- (void)reregisterHotKeys
+{
+    if (!_running)
+        return;
+    [self unregisterHotKeys];
+    [self registerHotKeys];
+}
+
+- (void)setRemapsVolumeKeys:(BOOL)remapsVolumeKeys
+{
+    if (_remapsVolumeKeys == remapsVolumeKeys)
+        return;
+    _remapsVolumeKeys = remapsVolumeKeys;
+    [self reregisterHotKeys];
+    if (!_running)
+        return;
+    if (remapsVolumeKeys)
+        [self applyMappings];
+    else
+        [self removeMappings];
+}
+
+- (void)setShortcuts:(NSDictionary<NSNumber *, NSDictionary *> *)shortcuts
+{
+    _shortcuts = [shortcuts copy] ?: @{};
+    [self reregisterHotKeys];
+}
+
+- (void)setShortcutsPaused:(BOOL)shortcutsPaused
+{
+    if (_shortcutsPaused == shortcutsPaused)
+        return;
+    _shortcutsPaused = shortcutsPaused;
+    [self reregisterHotKeys];
+}
+
+- (BOOL)isShortcutRegisteredForKey:(int)keyCode
+{
+    for (int m = 0; m < kMappingCount; m++)
+        if (kMappings[m].nxKeyCode == keyCode)
+            return _shortcutRegistered[m];
+    return NO;
 }
 
 - (void)handleHotKeyEvent:(EventRef)event
@@ -351,13 +433,19 @@ static NSString *serviceName(IOHIDServiceClientRef service)
         hotKeyID.signature != kHotKeySignature)
         return;
 
-    int m = (int)(hotKeyID.id / kModifierCombinations);
-    UInt32 c = hotKeyID.id % kModifierCombinations;
-    if (m >= kMappingCount)
+    int m;
+    CGEventFlags flags = 0;
+    if (hotKeyID.id >= kShortcutHotKeyBase) {
+        // A shortcut of the user's acts as the volume key without modifiers.
+        m = (int)(hotKeyID.id - kShortcutHotKeyBase);
+    } else {
+        m = (int)(hotKeyID.id / kModifierCombinations);
+        UInt32 c = hotKeyID.id % kModifierCombinations;
+        flags = ((c & 1) ? kCGEventFlagMaskCommand : 0) | ((c & 2) ? kCGEventFlagMaskShift : 0) |
+                ((c & 4) ? kCGEventFlagMaskAlternate : 0) | ((c & 8) ? kCGEventFlagMaskControl : 0);
+    }
+    if (m < 0 || m >= kMappingCount)
         return;
-
-    CGEventFlags flags = ((c & 1) ? kCGEventFlagMaskCommand : 0) | ((c & 2) ? kCGEventFlagMaskShift : 0) |
-                         ((c & 4) ? kCGEventFlagMaskAlternate : 0) | ((c & 8) ? kCGEventFlagMaskControl : 0);
     int keyCode = kMappings[m].nxKeyCode;
     BOOL keyDown = (GetEventKind(event) == kEventHotKeyPressed);
 
@@ -393,7 +481,8 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 - (NSString *)diagnostics
 {
     NSMutableString *r = [NSMutableString string];
-    [r appendFormat:@"Remapping running          : %@\n", _running ? @"yes" : @"no"];
+    [r appendFormat:@"Remapper running           : %@\n", _running ? @"yes" : @"no"];
+    [r appendFormat:@"Volume keys remapped       : %@\n", _remapsVolumeKeys ? @"yes" : @"no (left to macOS)"];
     [r appendFormat:@"Session active             : %@\n", _sessionActive ? @"yes" : @"no"];
     [r appendFormat:@"Keyboard services mapped   : %d\n", _servicesMapped];
     [r appendFormat:@"Mapping applied (times)    : %lu\n", (unsigned long)_mappingsReapplied];
@@ -401,6 +490,15 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     [r appendFormat:@"Last volume key received   : %@\n", _lastKeyDate
         ? [NSString stringWithFormat:@"%.0f s ago", -[_lastKeyDate timeIntervalSinceNow]]
         : @"none since Volume Control started"];
+    static const char *names[] = { "volume up", "volume down", "mute" };
+    for (int m = 0; m < kMappingCount; m++) {
+        NSDictionary *shortcut = _shortcuts[@(kMappings[m].nxKeyCode)];
+        if (!shortcut)
+            continue;
+        [r appendFormat:@"Shortcut for %-13s : key code %@, modifiers 0x%X, %@\n", names[m],
+            shortcut[@"keyCode"], [shortcut[@"modifiers"] unsignedIntValue],
+            _shortcutRegistered[m] ? @"registered" : (_shortcutsPaused ? @"paused" : @"NOT registered")];
+    }
     for (NSString *conflict in _conflicts)
         [r appendFormat:@"Conflict                   : %@\n", conflict];
     return r;

@@ -46,6 +46,12 @@
                         <action selector="toggleTapping:" target="3" id="HHI-BF-9NR"/>
                     </connections>
                 </menuItem>
+                <menuItem title="Keyboard Shortcuts..." tag="12" id="kbs-01-menu" userLabel="Keyboard Shortcuts">
+                    <modifierMask key="keyEquivalentModifierMask"/>
+                    <connections>
+                        <action selector="showKeyboardShortcuts:" target="3" id="kbs-02-actn"/>
+                    </connections>
+                </menuItem>
                 <menuItem isSeparatorItem="YES" id="17"/>
                 <menuItem title="Hide menu bar icon" tag="5" id="10" userLabel="Hide from Status Bar">
                     <modifierMask key="keyEquivalentModifierMask"/>

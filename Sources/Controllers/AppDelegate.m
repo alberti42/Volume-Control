@@ -12,6 +12,7 @@
 #import "SpotifastApplication.h"
 #import "AccessibilityDialog.h"
 #import "VolumeKeyRemapper.h"
+#import "KeyboardShortcutsWindowController.h"
 #import "TahoeVolumeHUD.h"
 
 #import <IOKit/hidsystem/ev_keymap.h>
@@ -45,6 +46,7 @@ static void removeVolumeKeyMappingsOnException(NSException *exception) {
 #define HIDE_VOLUME_WINDOW_ID 6
 #define STAY_AHEAD_ID 10
 #define CONTROL_DISPLAY_VOLUME_ID 11
+#define KEYBOARD_SHORTCUTS_ID 12
 
 // "Stay ahead of other apps": how often the tap order is checked,
 // and the race rule. If Volume Control has to move its tap back in front
@@ -234,7 +236,7 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 
 @class BetterDisplayClient, LunarClient, DisplayVolumeTarget;
 
-@interface AppDelegate () <NSMenuDelegate>
+@interface AppDelegate () <NSMenuDelegate, KeyboardShortcutsDelegate>
 {
 	// Last initial volume key press, for the diagnostics report.
 	NSDate*   _lastKeyPressDate;
@@ -286,6 +288,7 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     // YES while Shift + Option + a volume key is held: steps are a quarter of
     // the chosen step, as macOS does for the system volume.
     BOOL _fineStepKeyHeld;
+    KeyboardShortcutsWindowController* _keyboardShortcutsWindow;
 }
 
 // Forward declare private methods
@@ -1941,7 +1944,7 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 	atexit_b(^{ [VolumeKeyRemapper removeAllMappings]; });
 	NSSetUncaughtExceptionHandler(&removeVolumeKeyMappingsOnException);
 
-	if (![self usesEventTap] || [self tryCreateEventTap]) {
+	if (![self usesEventTap] || ![self respondsToVolumeKeys] || [self tryCreateEventTap]) {
 		[self completeInitialization];
 	} else {
 		// Not yet trusted, show helper dialog
@@ -1963,6 +1966,92 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 - (BOOL)usesEventTap
 {
 	return [[NSUserDefaults standardUserDefaults] boolForKey:@"UseEventTap"];
+}
+
+#pragma mark - Keyboard shortcuts
+
+static NSString *shortcutPreferenceKey(int keyCode)
+{
+	switch (keyCode) {
+		case NX_KEYTYPE_SOUND_UP:   return @"ShortcutVolumeUp";
+		case NX_KEYTYPE_SOUND_DOWN: return @"ShortcutVolumeDown";
+		default:                    return @"ShortcutMute";
+	}
+}
+
+- (NSDictionary<NSNumber *, NSDictionary *> *)savedShortcuts
+{
+	NSMutableDictionary *shortcuts = [NSMutableDictionary dictionary];
+	for (NSNumber *key in @[@(NX_KEYTYPE_SOUND_UP), @(NX_KEYTYPE_SOUND_DOWN), @(NX_KEYTYPE_MUTE)]) {
+		NSDictionary *shortcut = [self shortcutForVolumeKey:key.intValue];
+		if (shortcut)
+			shortcuts[key] = shortcut;
+	}
+	return shortcuts;
+}
+
+- (IBAction)showKeyboardShortcuts:(id)sender
+{
+	if (!_keyboardShortcutsWindow)
+		_keyboardShortcutsWindow = [[KeyboardShortcutsWindowController alloc] initWithDelegate:self];
+	activateVolumeControl();
+	[_keyboardShortcutsWindow showWindow:self];
+}
+
+// YES unless the user chose, in the Keyboard Shortcuts window, to leave the
+// volume keys to macOS.
+- (BOOL)respondsToVolumeKeys
+{
+	id value = [[NSUserDefaults standardUserDefaults] objectForKey:@"RespondToVolumeKeys"];
+	return value ? [value boolValue] : YES;
+}
+
+- (void)setRespondsToVolumeKeys:(BOOL)respond
+{
+	[[NSUserDefaults standardUserDefaults] setBool:respond forKey:@"RespondToVolumeKeys"];
+	[self setTapping:[self Tapping]];
+}
+
+- (nullable NSDictionary *)shortcutForVolumeKey:(int)keyCode
+{
+	NSDictionary *shortcut = [[NSUserDefaults standardUserDefaults] dictionaryForKey:shortcutPreferenceKey(keyCode)];
+	return (shortcut[@"keyCode"] && shortcut[@"modifiers"]) ? shortcut : nil;
+}
+
+- (nullable NSString *)setShortcut:(nullable NSDictionary *)shortcut forVolumeKey:(int)keyCode
+{
+	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+	NSString *key = shortcutPreferenceKey(keyCode);
+	NSDictionary *previous = [self shortcutForVolumeKey:keyCode];
+	if (shortcut)
+		[defaults setObject:shortcut forKey:key];
+	else
+		[defaults removeObjectForKey:key];
+
+	if (!_volumeKeyRemapper.running)
+		return nil;
+
+	// The shortcuts are paused while a field records; register them for the
+	// check, then pause them again.
+	BOOL paused = _volumeKeyRemapper.shortcutsPaused;
+	_volumeKeyRemapper.shortcutsPaused = NO;
+	_volumeKeyRemapper.shortcuts = [self savedShortcuts];
+	BOOL accepted = !shortcut || [_volumeKeyRemapper isShortcutRegisteredForKey:keyCode];
+	if (!accepted) {
+		if (previous)
+			[defaults setObject:previous forKey:key];
+		else
+			[defaults removeObjectForKey:key];
+		_volumeKeyRemapper.shortcuts = [self savedShortcuts];
+	}
+	_volumeKeyRemapper.shortcutsPaused = paused;
+	return accepted ? nil : [NSString stringWithFormat:@"macOS did not accept %@ as a shortcut. Choose another one.",
+	                         VCShortcutDescription(shortcut)];
+}
+
+- (void)setRecordingShortcut:(BOOL)recording
+{
+	_volumeKeyRemapper.shortcutsPaused = recording;
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag
@@ -2192,33 +2281,38 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
     // macOS still reports it valid and enabled (seen after sleep, issue #43);
     // re-enabling such a tap does not help, and only a new tap does. This is
     // also what the wake handler and the "Enable" menu item rely on.
-    if (![self usesEventTap]) {
-        // Calling -start again applies the mapping again, as after wake.
-        [self destroyEventTap];
-        if (enabled) {
-            if (!_volumeKeyRemapper) {
-                _volumeKeyRemapper = [[VolumeKeyRemapper alloc] init];
-                __weak AppDelegate *weakSelf = self;
-                _volumeKeyRemapper.handler = ^(int keyCode, BOOL keyDown, BOOL isRepeat, CGEventFlags flags) {
-                    [weakSelf handleRemappedVolumeKey:keyCode keyDown:keyDown isRepeat:isRepeat flags:flags];
-                };
-            }
-            if (![_volumeKeyRemapper start]) {
-                NSLog(@"[Volume Control] Failed to register the volume key hot keys.");
-                [_volumeKeyRemapper stop];
-                enabled = NO;
-            }
-        } else {
-            [_volumeKeyRemapper stop];
-        }
-    } else if (enabled) {
-        [_volumeKeyRemapper stop];
+    //
+    // The remapper runs whenever the keys are enabled: it remaps the volume
+    // keys unless the event tap catches them or the user leaves them to
+    // macOS, and it catches the user's shortcuts. Calling -start again
+    // applies the mapping again, as after wake.
+    BOOL volumeKeys = [self respondsToVolumeKeys];
+    if (enabled && volumeKeys && [self usesEventTap]) {
         if (![self createEventTap]) {
             NSLog(@"[Volume Control] Failed to create event tap.");
             enabled = NO;
         }
     } else {
         [self destroyEventTap];
+    }
+
+    if (enabled) {
+        if (!_volumeKeyRemapper) {
+            _volumeKeyRemapper = [[VolumeKeyRemapper alloc] init];
+            __weak AppDelegate *weakSelf = self;
+            _volumeKeyRemapper.handler = ^(int keyCode, BOOL keyDown, BOOL isRepeat, CGEventFlags flags) {
+                [weakSelf handleRemappedVolumeKey:keyCode keyDown:keyDown isRepeat:isRepeat flags:flags];
+            };
+        }
+        _volumeKeyRemapper.remapsVolumeKeys = volumeKeys && ![self usesEventTap];
+        _volumeKeyRemapper.shortcuts = [self savedShortcuts];
+        if (![_volumeKeyRemapper start]) {
+            NSLog(@"[Volume Control] Failed to register the volume key hot keys.");
+            [_volumeKeyRemapper stop];
+            enabled = NO;
+        }
+    } else {
+        [_volumeKeyRemapper stop];
     }
     // Reset key state tracking to avoid stale state after re-creation
     _previousKeyCode = 0;
@@ -2938,6 +3032,8 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendFormat:@"Event tap port valid       : %@\n", valid   ? @"yes" : @"no"];
     [r appendFormat:@"Event tap enabled          : %@\n", live    ? @"yes" : @"no"];
     [r appendFormat:@"Last media key seen by tap : %@\n", lastKeyText];
+    if (_volumeKeyRemapper.running)
+        [r appendString:[_volumeKeyRemapper diagnostics]];
 
     // The telling combination: macOS says we are trusted, yet the tap is not
     // running. That is what a stale Accessibility record looks like after an
@@ -3187,6 +3283,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendFormat:@"Hidden from status bar         : %@\n", [self hideFromStatusBar]         ? @"yes" : @"no"];
     [r appendFormat:@"Sound feedback                 : %@\n", [self PlaySoundFeedback]         ? @"on" : @"off"];
     [r appendFormat:@"Event tap (UseEventTap)        : %@\n", [self usesEventTap]              ? @"on" : @"off"];
+    [r appendFormat:@"Respond to the volume keys     : %@\n", [self respondsToVolumeKeys]      ? @"yes" : @"no (left to macOS)"];
     return r;
 }
 

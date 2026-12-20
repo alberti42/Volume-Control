@@ -32,12 +32,30 @@ typedef void (^VolumeKeyHandler)(int keyCode, BOOL keyDown, BOOL isRepeat, CGEve
 
 @property (nonatomic, copy, nullable) VolumeKeyHandler handler;
 
+/// YES (the default): remap the volume keys and catch them. NO: leave the
+/// volume keys to macOS; only the shortcuts below are caught.
+@property (nonatomic) BOOL remapsVolumeKeys;
+
+/// Shortcuts the user chose, by NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN or
+/// NX_KEYTYPE_MUTE. Each value is @{@"keyCode": virtual key code,
+/// @"modifiers": Carbon modifiers (cmdKey, optionKey, controlKey, shiftKey)}.
+/// A shortcut acts as the volume key without modifiers: the handler gets
+/// flags 0.
+@property (nonatomic, copy) NSDictionary<NSNumber *, NSDictionary *> *shortcuts;
+
+/// YES while the user records a shortcut: the shortcuts are unregistered, so
+/// the keys reach the recording field.
+@property (nonatomic) BOOL shortcutsPaused;
+
+/// Whether macOS accepted the shortcut for this key at the last registration.
+- (BOOL)isShortcutRegisteredForKey:(int)keyCode;
+
 /// YES between -start and -stop.
 @property (nonatomic, readonly) BOOL running;
 
 /// Applies the mapping and registers the hot keys. Calling it again applies
-/// the mapping again, e.g. after wake. Returns NO if no hot key could be
-/// registered.
+/// the mapping again, e.g. after wake. Returns NO if the volume keys are to be
+/// remapped but none of their hot keys could be registered.
 - (BOOL)start;
 
 /// Removes the mapping entries and unregisters the hot keys.

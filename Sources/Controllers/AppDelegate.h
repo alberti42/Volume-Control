@@ -109,6 +109,7 @@
 - (IBAction)aboutPanel:(id)sender;
 - (IBAction)checkForUpdates:(id)sender;
 - (IBAction)copyDiagnostics:(id)sender;
+- (IBAction)showKeyboardShortcuts:(id)sender;
 - (IBAction)sliderValueChanged:(NSSliderCell*)slider;
 //- (IBAction)showIntroWindow:(id)sender;
 - (IBAction)terminate:(id)sender;

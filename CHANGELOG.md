@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Keyboard Shortcuts...** in the menu: shortcuts of your own for volume up, volume down and mute, in addition to the volume keys. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. Holding a shortcut changes the volume continuously, as holding a volume key does. Untick **Respond to the volume keys** in the same window to leave the volume keys to macOS and use only your shortcuts; Volume Control then removes its remapping of the volume keys.
+
 ### Changed
 
 - **Volume Control no longer needs the Accessibility permission**, which macOS 27.3 calls System & App Protection Override ([#62](https://github.com/alberti42/Volume-Control/issues/62)). macOS 27.3 lists every app with that permission in the menu bar as "Accessing keyboard and mouse". While Volume Control runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable** or quitting Volume Control removes the remapping. You can remove Volume Control from the permission's list in System Settings.

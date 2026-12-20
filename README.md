@@ -71,6 +71,7 @@ A menu-bar app for macOS that sets how long the animations take when you switch 
 - When Music, Spotify, Spotifast, Doppler, or Swinsian is playing, volume keys affect their volume; otherwise, they adjust system volume.
 - Holding `⌘` (Command) key inverts this behavior.
 - Toggle behavior with the "Use ⌘ modifier" option.
+- Set shortcuts of your own for volume up, volume down and mute with **Keyboard Shortcuts...** in the menu. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. In the same window, untick **Respond to the volume keys** to leave the volume keys to macOS and use only your shortcuts.
 
 ---
 
@@ -112,7 +113,7 @@ The app requires the Automation permission to control other apps' volumes.
 
 Spotifast uses a local socket and does not require Automation permission.
 
-Volume Control does not need the Accessibility permission, which macOS 27.3 calls System & App Protection Override. While it runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable** or quitting Volume Control removes the remapping. Versions before this change needed Accessibility; you can remove Volume Control from that list in System Settings.
+Volume Control does not need the Accessibility permission, which macOS 27.3 calls System & App Protection Override. While it runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable**, unticking **Respond to the volume keys** in **Keyboard Shortcuts...**, or quitting Volume Control removes the remapping. Your own shortcuts need no permission either. Versions before this change needed Accessibility; you can remove Volume Control from that list in System Settings.
 
 <img src="Images/Automation.jpg" alt="Screenshot of Automation Permissions" width="50%">
 
