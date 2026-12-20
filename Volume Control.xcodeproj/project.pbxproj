@@ -10,6 +10,7 @@
 		A0F17A570000000000000003 /* SpotifastApplication.m in Sources */ = {isa = PBXBuildFile; fileRef = A0F17A570000000000000002 /* SpotifastApplication.m */; };
 		A0F17A580000000000000003 /* VolumeKeyRemapper.m in Sources */ = {isa = PBXBuildFile; fileRef = A0F17A580000000000000002 /* VolumeKeyRemapper.m */; };
 		A0F17A590000000000000003 /* KeyboardShortcutsWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = A0F17A590000000000000002 /* KeyboardShortcutsWindowController.m */; };
+		A0F17A5A0000000000000003 /* KeyboardShortcutsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F17A5A0000000000000002 /* KeyboardShortcutsView.swift */; };
 		65533217267F5D86004231D6 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 65533216267F5D86004231D6 /* README.md */; };
 		65996D01267EAB9E0080A9A5 /* AccessibilityDialog.m in Sources */ = {isa = PBXBuildFile; fileRef = 65996CFF267EAB9E0080A9A5 /* AccessibilityDialog.m */; };
 		65996D10267EAD240080A9A5 /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 65996D0F267EAD240080A9A5 /* CoreAudio.framework */; };
@@ -62,6 +63,7 @@
 		A0F17A580000000000000002 /* VolumeKeyRemapper.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = VolumeKeyRemapper.m; sourceTree = "<group>"; };
 		A0F17A590000000000000001 /* KeyboardShortcutsWindowController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KeyboardShortcutsWindowController.h; sourceTree = "<group>"; };
 		A0F17A590000000000000002 /* KeyboardShortcutsWindowController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = KeyboardShortcutsWindowController.m; sourceTree = "<group>"; };
+		A0F17A5A0000000000000002 /* KeyboardShortcutsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcutsView.swift; sourceTree = "<group>"; };
 		65220C75267F49CB007BE316 /* generate_keys.rb */ = {isa = PBXFileReference; lastKnownFileType = text.script.ruby; path = generate_keys.rb; sourceTree = "<group>"; };
 		65220C76267F49D4007BE316 /* sign_update.rb */ = {isa = PBXFileReference; lastKnownFileType = text.script.ruby; path = sign_update.rb; sourceTree = "<group>"; };
 		6546E1892E8C66FB0087E95F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@
 				A0F17A580000000000000002 /* VolumeKeyRemapper.m */,
 				A0F17A590000000000000001 /* KeyboardShortcutsWindowController.h */,
 				A0F17A590000000000000002 /* KeyboardShortcutsWindowController.m */,
+				A0F17A5A0000000000000002 /* KeyboardShortcutsView.swift */,
 				65996E10267EB14F0080A9A5 /* OSD.h */,
 				65996E15267EB14F0080A9A5 /* SystemVolume.h */,
 				65996E16267EB14F0080A9A5 /* SystemVolume.m */,
@@ -434,6 +437,7 @@
 				A0F17A570000000000000003 /* SpotifastApplication.m in Sources */,
 				A0F17A580000000000000003 /* VolumeKeyRemapper.m in Sources */,
 				A0F17A590000000000000003 /* KeyboardShortcutsWindowController.m in Sources */,
+				A0F17A5A0000000000000003 /* KeyboardShortcutsView.swift in Sources */,
 				65996D01267EAB9E0080A9A5 /* AccessibilityDialog.m in Sources */,
 				65996E1B267EB14F0080A9A5 /* SystemVolume.m in Sources */,
 				65996E09267EB0FF0080A9A5 /* main.m in Sources */,
