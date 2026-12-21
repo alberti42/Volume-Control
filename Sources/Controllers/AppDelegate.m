@@ -3368,7 +3368,9 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:@"# keys. \"Last volume key received\" updates on every volume key press. If it\n"];
     [r appendString:@"# does not, the keys do not reach Volume Control. \"Mapping applied\" counts\n"];
     [r appendString:@"# how often Volume Control wrote the mapping to a keyboard. More than the\n"];
-    [r appendString:@"# number of keyboards means another app or a reconnected keyboard replaced it.\n\n"];
+    [r appendString:@"# number of keyboards means another app or a reconnected keyboard replaced it.\n"];
+    [r appendString:@"# \"Keyboards now\" shows each keyboard's mapping at the moment of this report;\n"];
+    [r appendString:@"# \"Recent events\" the last 100 events (sleep, wake, mapping, hot keys).\n\n"];
     }
     [r appendString:[self eventTapDiagnostics]];
     [r appendString:@"\n"];

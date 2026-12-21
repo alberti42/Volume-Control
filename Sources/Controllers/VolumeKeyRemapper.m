@@ -45,6 +45,9 @@ static const UInt32 kShortcutHotKeyBase = 1000;
 // which drops our entries; so does a keyboard that is reconnected.
 static const NSTimeInterval kCheckInterval = 2.0;
 
+// Events kept for the diagnostics report.
+static const NSUInteger kHistoryLength = 100;
+
 static NSString *const kSrcKey = @kIOHIDKeyboardModifierMappingSrcKey;
 static NSString *const kDstKey = @kIOHIDKeyboardModifierMappingDstKey;
 
@@ -69,10 +72,12 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
     NSArray<NSString *> *_conflicts;   // signs of another app catching the volume keys
     NSArray<NSString *> *_errors;      // mappings macOS did not accept
     NSDate *_lastKeyDate;
+    NSMutableArray<NSString *> *_history;   // last kHistoryLength events, oldest first
     NSUInteger _mappingsReapplied;
 }
 - (void)handleHotKeyEvent:(EventRef)event;
 - (void)applyMappings;
+- (void)record:(NSString *)format, ... NS_FORMAT_FUNCTION(1, 2);
 @end
 
 static OSStatus hotKeyEventHandler(EventHandlerCallRef next, EventRef event, void *userData)
@@ -91,6 +96,7 @@ static void serviceMatched(void *refcon, io_iterator_t iterator)
     // The HID service client for a new keyboard can appear a moment after
     // its IOKit service; apply the mapping now and once more shortly after.
     VolumeKeyRemapper *remapper = (__bridge VolumeKeyRemapper *)refcon;
+    [remapper record:@"a HID service appeared"];
     [remapper applyMappings];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [remapper applyMappings];
@@ -134,7 +140,16 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         _sessionActive = YES;
         _remapsVolumeKeys = YES;
         _shortcuts = @{};
+        _history = [NSMutableArray array];
         NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+        [nc addObserver:self selector:@selector(willSleep:)
+                   name:NSWorkspaceWillSleepNotification object:nil];
+        [nc addObserver:self selector:@selector(didWake:)
+                   name:NSWorkspaceDidWakeNotification object:nil];
+        [nc addObserver:self selector:@selector(screensDidSleep:)
+                   name:NSWorkspaceScreensDidSleepNotification object:nil];
+        [nc addObserver:self selector:@selector(screensDidWake:)
+                   name:NSWorkspaceScreensDidWakeNotification object:nil];
         [nc addObserver:self selector:@selector(sessionDidResignActive:)
                    name:NSWorkspaceSessionDidResignActiveNotification object:nil];
         [nc addObserver:self selector:@selector(sessionDidBecomeActive:)
@@ -179,6 +194,9 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         [[NSRunLoop mainRunLoop] addTimer:_checkTimer forMode:NSRunLoopCommonModes];
     }
 
+    [self record:@"start: volume keys %@, %d of %d hot keys, %lu shortcut(s)",
+        _remapsVolumeKeys ? @"remapped" : @"left to macOS", _hotKeysRegistered,
+        kMappingCount * kModifierCombinations, (unsigned long)_shortcuts.count];
     if (_remapsVolumeKeys)
         [self applyMappings];
     else
@@ -191,6 +209,7 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
     if (!_running)
         return;
     _running = NO;
+    [self record:@"stop"];
     [gRunningRemappers removeObject:self];
 
     [_checkTimer invalidate];
@@ -225,8 +244,14 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 
 // The mapping applies to all users. While another user's session is in front
 // (fast user switching), their volume keys must work as usual.
+- (void)willSleep:(NSNotification *)note     { [self record:@"Mac goes to sleep"]; }
+- (void)didWake:(NSNotification *)note       { [self record:@"Mac woke"]; }
+- (void)screensDidSleep:(NSNotification *)note { [self record:@"screens sleep"]; }
+- (void)screensDidWake:(NSNotification *)note  { [self record:@"screens wake"]; }
+
 - (void)sessionDidResignActive:(NSNotification *)note
 {
+    [self record:@"session became inactive"];
     _sessionActive = NO;
     [self cancelRepeat];
     [self removeMappings];
@@ -234,6 +259,7 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 
 - (void)sessionDidBecomeActive:(NSNotification *)note
 {
+    [self record:@"session became active"];
     _sessionActive = YES;
     if (_running)
         [self applyMappings];
@@ -243,6 +269,17 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 
 - (NSArray *)keyboardServices
 {
+    // A new client each time: a simple client's list of services is not
+    // updated after it is created. On wake, Karabiner creates its virtual
+    // keyboard again under a new registry ID; a client from before the sleep
+    // still listed the old one, so the new one got no mapping and the volume
+    // keys passed through to macOS (macOS 27.3, 2026-12-21).
+    IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault);
+    if (client) {
+        if (_client)
+            CFRelease(_client);
+        _client = client;
+    }
     NSArray *all = CFBridgingRelease(IOHIDEventSystemClientCopyServices(_client));
     NSMutableArray *result = [NSMutableArray array];
     for (id s in all) {
@@ -254,10 +291,17 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
     return result;
 }
 
+// The registry ID in hex, as hidutil lists it.
+static NSString *registryID(IOHIDServiceClientRef service)
+{
+    NSNumber *rid = (__bridge NSNumber *)IOHIDServiceClientGetRegistryID(service);
+    return [NSString stringWithFormat:@"0x%llx", rid.unsignedLongLongValue];
+}
+
 static NSString *serviceName(IOHIDServiceClientRef service)
 {
     NSString *product = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDProductKey)));
-    return product ?: [NSString stringWithFormat:@"service %@", IOHIDServiceClientGetRegistryID(service)];
+    return product ?: @"(no name)";
 }
 
 - (void)applyMappings
@@ -268,6 +312,7 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     int mapped = 0;
     NSMutableArray *conflicts = [NSMutableArray array];
     NSMutableArray *errors = [NSMutableArray array];
+    NSMutableArray *written = [NSMutableArray array];
     for (id s in [self keyboardServices]) {
         IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
         id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
@@ -296,10 +341,14 @@ static NSString *serviceName(IOHIDServiceClientRef service)
         }
 
         if (changed) {
-            if (IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries))
+            NSString *name = [NSString stringWithFormat:@"%@ %@", serviceName(service), registryID(service)];
+            if (IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries)) {
                 _mappingsReapplied++;
-            else
+                [written addObject:name];
+            } else {
                 [errors addObject:[NSString stringWithFormat:@"%@: setting the mapping failed", serviceName(service)]];
+                [self record:@"mapping NOT accepted by %@", name];
+            }
         }
 
         // Another key mapped to F18-F20: the app that mapped it catches that
@@ -316,6 +365,10 @@ static NSString *serviceName(IOHIDServiceClientRef service)
         }
         mapped++;
     }
+    if (written.count)
+        [self record:@"mapping written to %@", [written componentsJoinedByString:@", "]];
+    if (conflicts.count != _conflicts.count)
+        [self record:@"signs of another app: %lu", (unsigned long)conflicts.count];
     _servicesMapped = mapped;
     _conflicts = conflicts;
     _errors = errors;
@@ -350,8 +403,10 @@ static NSString *serviceName(IOHIDServiceClientRef service)
             if (!ours)
                 [entries addObject:entry];
         }
-        if (entries.count != [current count])
+        if (entries.count != [current count]) {
             IOHIDServiceClientSetProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey), (__bridge CFArrayRef)entries);
+            [self record:@"mapping removed from %@ %@", serviceName(service), registryID(service)];
+        }
     }
 }
 
@@ -449,6 +504,7 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     if (_remapsVolumeKeys == remapsVolumeKeys)
         return;
     _remapsVolumeKeys = remapsVolumeKeys;
+    [self record:@"volume keys %@", remapsVolumeKeys ? @"remapped" : @"left to macOS"];
     [self reregisterHotKeys];
     if (!_running)
         return;
@@ -462,6 +518,8 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 {
     _shortcuts = [shortcuts copy] ?: @{};
     [self reregisterHotKeys];
+    if (_running)
+        [self record:@"shortcuts set: %lu", (unsigned long)_shortcuts.count];
 }
 
 - (void)setShortcutsPaused:(BOOL)shortcutsPaused
@@ -505,6 +563,13 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     BOOL keyDown = (GetEventKind(event) == kEventHotKeyPressed);
 
     _lastKeyDate = [NSDate date];
+    if (keyDown) {
+        static const char *names[] = { "volume up", "volume down", "mute" };
+        [self record:@"hot key: %s%s%s%s%s%s", names[m],
+            hotKeyID.id >= kShortcutHotKeyBase ? " (shortcut)" : "",
+            (flags & kCGEventFlagMaskCommand) ? " cmd" : "", (flags & kCGEventFlagMaskShift) ? " shift" : "",
+            (flags & kCGEventFlagMaskAlternate) ? " opt" : "", (flags & kCGEventFlagMaskControl) ? " ctrl" : ""];
+    }
     [self cancelRepeat];
 
     if (self.handler)
@@ -533,6 +598,47 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 
 #pragma mark - Diagnostics
 
+- (void)record:(NSString *)format, ...
+{
+    va_list args;
+    va_start(args, format);
+    NSString *text = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    static NSDateFormatter *formatter;
+    if (!formatter) {
+        formatter = [[NSDateFormatter alloc] init];
+        formatter.dateFormat = @"MM-dd HH:mm:ss";
+    }
+    [_history addObject:[NSString stringWithFormat:@"%@  %@", [formatter stringFromDate:[NSDate date]], text]];
+    if (_history.count > kHistoryLength)
+        [_history removeObjectAtIndex:0];
+}
+
+// Every keyboard and consumer-control device now, read with a fresh client,
+// and which of Volume Control's three entries it has.
+- (NSString *)keyboardsNow
+{
+    NSMutableString *r = [NSMutableString string];
+    for (id s in [self keyboardServices]) {
+        IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)s;
+        id current = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR(kIOHIDUserKeyUsageMapKey)));
+        NSArray *entries = [current isKindOfClass:[NSArray class]] ? current : @[];
+        NSMutableString *state = [NSMutableString string];
+        static const char *names[] = { "up", "down", "mute" };
+        for (int m = 0; m < kMappingCount; m++) {
+            NSString *mark = @"-";
+            for (NSDictionary *entry in entries)
+                if ([entry isKindOfClass:[NSDictionary class]] &&
+                    [entry[kSrcKey] unsignedLongLongValue] == kMappings[m].src)
+                    mark = entryIs(entry, kMappings[m].src, kMappings[m].dst)
+                        ? usageName(kMappings[m].dst) : usageName([entry[kDstKey] unsignedLongLongValue]);
+            [state appendFormat:@" %s=%@", names[m], mark];
+        }
+        [r appendFormat:@"  %@ (%@):%@\n", serviceName(service), registryID(service), state];
+    }
+    return r;
+}
+
 - (NSString *)diagnostics
 {
     NSMutableString *r = [NSMutableString string];
@@ -556,6 +662,11 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     }
     for (NSString *conflict in _conflicts)
         [r appendFormat:@"Other app's mapping        : %@\n", conflict];
+    [r appendString:@"Keyboards now (volume up/down/mute -> key; - = not mapped):\n"];
+    [r appendString:[self keyboardsNow]];
+    [r appendString:@"Recent events (oldest first):\n"];
+    for (NSString *line in _history)
+        [r appendFormat:@"  %@\n", line];
     for (NSString *error in _errors)
         [r appendFormat:@"Error                      : %@\n", error];
     return r;
