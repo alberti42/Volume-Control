@@ -32,6 +32,12 @@ typedef void (^VolumeKeyHandler)(int keyCode, BOOL keyDown, BOOL isRepeat, CGEve
 
 @property (nonatomic, copy, nullable) VolumeKeyHandler handler;
 
+/// Called on the main thread when an app launches or quits, from KVO on
+/// NSWorkspace.runningApplications, which, unlike
+/// NSWorkspaceDidLaunchApplicationNotification, includes agent apps such as
+/// BetterDisplay and Lunar. Called whether or not the remapper runs.
+@property (nonatomic, copy, nullable) void (^runningApplicationsChanged)(void);
+
 /// YES (the default): remap the volume keys and catch them. NO: leave the
 /// volume keys to macOS; only the shortcuts below are caught.
 @property (nonatomic) BOOL remapsVolumeKeys;

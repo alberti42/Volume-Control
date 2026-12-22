@@ -288,6 +288,9 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     // YES while Shift + Option + a volume key is held: steps are a quarter of
     // the chosen step, as macOS does for the system volume.
     BOOL _fineStepKeyHeld;
+    // Whether the selected display app ran at the last change of the running
+    // applications (-runningApplicationsChanged).
+    BOOL _displayAppWasRunning;
     KeyboardShortcutsWindowController* _keyboardShortcutsWindow;
 }
 
@@ -307,6 +310,7 @@ CGEventRef event_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 - (bool)createEventTap;
 - (void)handleEventTapDisabledByUser;
 - (BOOL)usesEventTap;
+- (void)runningApplicationsChanged;
 - (void)handleRemappedVolumeKey:(int)keyCode keyDown:(BOOL)keyDown isRepeat:(BOOL)isRepeat flags:(CGEventFlags)flags;
 
 @end
@@ -1881,8 +1885,9 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 
 	systemAudio = [[SystemApplication alloc] init];
 	[self prefetchDisplayVolumeTarget];
-	[[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(applicationDidLaunch:)
-	                                                           name:NSWorkspaceDidLaunchApplicationNotification object:nil];
+	// VolumeKeyRemapper reports launches and quits of apps, agent apps such as
+	// BetterDisplay and Lunar included (-runningApplicationsChanged).
+	_displayAppWasRunning = [[self displayApp] isRunning];
 
 	// Look up the display as soon as the output device changes,
 	// so the first key press afterwards already finds it. Without this, that
@@ -2309,6 +2314,9 @@ static NSString *shortcutPreferenceKey(int keyCode)
             _volumeKeyRemapper.handler = ^(int keyCode, BOOL keyDown, BOOL isRepeat, CGEventFlags flags) {
                 [weakSelf handleRemappedVolumeKey:keyCode keyDown:keyDown isRepeat:isRepeat flags:flags];
             };
+            _volumeKeyRemapper.runningApplicationsChanged = ^{
+                [weakSelf runningApplicationsChanged];
+            };
         }
         _volumeKeyRemapper.remapsVolumeKeys = volumeKeys && ![self usesEventTap];
         _volumeKeyRemapper.shortcuts = [self savedShortcuts];
@@ -2662,8 +2670,8 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
 // Turns the option on with app. An app that runs must answer first. An app
 // that does not run is chosen without a check: the dialog showed that it is
 // not running, the menu item shows ⚠️, and the first key press on the display
-// shows the "not running" alert. -applicationDidLaunch: looks the display up
-// when the app starts.
+// shows the "not running" alert. -runningApplicationsChanged looks the display
+// up when the app starts.
 - (void)useDisplayApp:(id<DisplayVolumeApp>)app
 {
     if (![app isRunning]) {
@@ -2723,10 +2731,15 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
         [self lookUpDisplayForDeviceUID:uid name:[systemAudio getDefaultOutputDeviceName]];
 }
 
-- (void)applicationDidLaunch:(NSNotification *)note
+// The selected display app (BetterDisplay or Lunar) may have started. Called
+// by VolumeKeyRemapper, which exists while Enable is on; while it is off,
+// Volume Control handles no keys and needs no display.
+- (void)runningApplicationsChanged
 {
-    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
-    if ([self ControlDisplayVolume] && [app.bundleIdentifier isEqualToString:[self displayApp].bundleID]) {
+    BOOL running = [[self displayApp] isRunning];
+    BOOL started = running && !_displayAppWasRunning;
+    _displayAppWasRunning = running;
+    if ([self ControlDisplayVolume] && started) {
         // Give the app a moment to set up its integration.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             self->_displayTarget = nil;

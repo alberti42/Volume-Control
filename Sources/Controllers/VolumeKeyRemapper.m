@@ -448,6 +448,8 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 // An app launched or quit: it may have written or removed a mapping.
 - (void)applicationLaunchedOrQuit
 {
+    if (self.runningApplicationsChanged)
+        self.runningApplicationsChanged();
     if (!_running)
         return;
     [self applyMappings];

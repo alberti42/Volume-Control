@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- With **Control display volume** on, Volume Control did not notice when BetterDisplay or Lunar started after it, because macOS does not announce the start of apps without a Dock icon to other apps. The display is now looked up when the app starts, not only when the output device changes or a volume key is pressed.
 - The mute key left a faint sound on the system output during a Zoom call, because it only set the volume to 0. It now also mutes the output device, as macOS's mute key does. Lowering the volume to 0 % with the volume keys still leaves the device unmuted.
 
 ## [2.8.1] - 2026-11-30
