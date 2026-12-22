@@ -65,8 +65,14 @@ typedef void (^VolumeKeyHandler)(int keyCode, BOOL keyDown, BOOL isRepeat, CGEve
 /// an exception handler or atexit().
 + (void)removeAllMappings;
 
+/// Checks the mapping now and writes missing entries. The remapper checks on
+/// its own at start, when a HID service appears, on wake, when the session
+/// becomes active and when an app launches or quits; call this where the
+/// result is shown (the menu, the Keyboard Shortcuts window).
+- (void)check;
+
 /// Signs that another app also catches the volume keys, found in the
-/// mapping at the last check (every 2 s): a volume key mapped to another key,
+/// mapping at the last check: a volume key mapped to another key,
 /// or another key mapped to F18-F20. Empty unless the volume keys are
 /// remapped.
 @property (nonatomic, readonly) NSArray<NSString *> *conflicts;

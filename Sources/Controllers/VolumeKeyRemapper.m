@@ -40,10 +40,17 @@ static const OSType kHotKeySignature = 'VCvk';
 // remapped volume keys.
 static const UInt32 kShortcutHotKeyBase = 1000;
 
-// How often the mapping is checked and applied again. Another app that sets
-// UserKeyMapping (e.g. to remap the brightness keys) replaces the whole list,
-// which drops our entries; so does a keyboard that is reconnected.
-static const NSTimeInterval kCheckInterval = 2.0;
+// The mapping is checked, and written where an entry is missing, only on
+// events: start, a HID service appearing, wake, the session becoming active,
+// an app launching or quitting (another app that sets UserKeyMapping replaces
+// the whole list, which drops our entries), and -check, which AppDelegate
+// calls when its menu or the Keyboard Shortcuts window opens. macOS sends no
+// notification when a running app changes UserKeyMapping.
+
+// An app may write its mapping a moment after it starts: check again then.
+static const NSTimeInterval kCheckAfterAppLaunchDelay = 2.0;
+
+static char kRunningApplicationsContext;
 
 // Events kept for the diagnostics report.
 static const NSUInteger kHistoryLength = 100;
@@ -62,7 +69,6 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
     EventHandlerRef _hotKeyHandler;
     IONotificationPortRef _notifyPort;
     io_iterator_t _serviceIterator;
-    NSTimer *_checkTimer;
     NSTimer *_repeatTimer;
     BOOL _sessionActive;
 
@@ -156,6 +162,11 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
                    name:NSWorkspaceScreensDidSleepNotification object:nil];
         [nc addObserver:self selector:@selector(screensDidWake:)
                    name:NSWorkspaceScreensDidWakeNotification object:nil];
+        // NSWorkspaceDidLaunchApplicationNotification is not sent for agent
+        // apps (LSUIElement), such as BetterDisplay; runningApplications lists
+        // them too.
+        [[NSWorkspace sharedWorkspace] addObserver:self forKeyPath:@"runningApplications"
+                                           options:0 context:&kRunningApplicationsContext];
         [nc addObserver:self selector:@selector(sessionDidResignActive:)
                    name:NSWorkspaceSessionDidResignActiveNotification object:nil];
         [nc addObserver:self selector:@selector(sessionDidBecomeActive:)
@@ -167,6 +178,8 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 - (void)dealloc
 {
     [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
+    [[NSWorkspace sharedWorkspace] removeObserver:self forKeyPath:@"runningApplications"
+                                          context:&kRunningApplicationsContext];
     [self stop];
     if (_client)
         CFRelease(_client);
@@ -194,10 +207,6 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         [self registerHotKeys];
         [self watchForNewServices];
 
-        _checkTimer = [NSTimer timerWithTimeInterval:kCheckInterval target:self
-                                            selector:@selector(checkMappings:) userInfo:nil repeats:YES];
-        _checkTimer.tolerance = 0.5;
-        [[NSRunLoop mainRunLoop] addTimer:_checkTimer forMode:NSRunLoopCommonModes];
     }
 
     [self record:@"start: volume keys %@, %d of %d hot keys, %lu shortcut(s)",
@@ -218,8 +227,6 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
     [self record:@"stop"];
     [gRunningRemappers removeObject:self];
 
-    [_checkTimer invalidate];
-    _checkTimer = nil;
     [self cancelRepeat];
 
     if (_serviceIterator) {
@@ -251,7 +258,7 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 // The mapping applies to all users. While another user's session is in front
 // (fast user switching), their volume keys must work as usual.
 - (void)willSleep:(NSNotification *)note     { [self record:@"Mac goes to sleep"]; }
-- (void)didWake:(NSNotification *)note       { [self record:@"Mac woke"]; }
+- (void)didWake:(NSNotification *)note       { [self record:@"Mac woke"]; [self applyMappings]; }
 - (void)screensDidSleep:(NSNotification *)note { [self record:@"screens sleep"]; }
 - (void)screensDidWake:(NSNotification *)note  { [self record:@"screens wake"]; }
 
@@ -421,9 +428,34 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     return (_running && _remapsVolumeKeys) ? (_conflicts ?: @[]) : @[];
 }
 
-- (void)checkMappings:(NSTimer *)timer
+- (void)check
 {
     [self applyMappings];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary *)change context:(void *)context
+{
+    if (context != &kRunningApplicationsContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self applicationLaunchedOrQuit];
+    });
+}
+
+// An app launched or quit: it may have written or removed a mapping.
+- (void)applicationLaunchedOrQuit
+{
+    if (!_running)
+        return;
+    [self applyMappings];
+    __weak VolumeKeyRemapper *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCheckAfterAppLaunchDelay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf applyMappings];
+    });
 }
 
 - (void)watchForNewServices

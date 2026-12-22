@@ -2497,6 +2497,9 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
 {
     if (![self catchesVolumeKeys])
         return nil;
+    // Read the mapping now: macOS sends no notification when another app
+    // changes it.
+    [_volumeKeyRemapper check];
     for (id<DisplayVolumeApp> app in [self displayApps])
         if ([app isRunning] && [app listensToVolumeKeys])
             return [self volumeKeysWarningForApp:app];
