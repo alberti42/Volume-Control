@@ -74,9 +74,12 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
     NSDate *_lastKeyDate;
     NSMutableArray<NSString *> *_history;   // last kHistoryLength events, oldest first
     NSUInteger _mappingsReapplied;
+    NSUInteger _servicesAppeared;   // counted for one line in the history, see -noteServicesAppeared:
+    NSString *_burstLine;           // the history line of the current burst
 }
 - (void)handleHotKeyEvent:(EventRef)event;
 - (void)applyMappings;
+- (void)noteServicesAppeared:(NSUInteger)count;
 - (void)record:(NSString *)format, ... NS_FORMAT_FUNCTION(1, 2);
 @end
 
@@ -90,13 +93,16 @@ static void serviceMatched(void *refcon, io_iterator_t iterator)
 {
     // Drain the iterator to re-arm the notification.
     io_object_t service;
-    while ((service = IOIteratorNext(iterator)))
+    NSUInteger count = 0;
+    while ((service = IOIteratorNext(iterator))) {
         IOObjectRelease(service);
+        count++;
+    }
 
     // The HID service client for a new keyboard can appear a moment after
     // its IOKit service; apply the mapping now and once more shortly after.
     VolumeKeyRemapper *remapper = (__bridge VolumeKeyRemapper *)refcon;
-    [remapper record:@"a HID service appeared"];
+    [remapper noteServicesAppeared:count];
     [remapper applyMappings];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [remapper applyMappings];
@@ -612,6 +618,39 @@ static NSString *serviceName(IOHIDServiceClientRef service)
     [_history addObject:[NSString stringWithFormat:@"%@  %@", [formatter stringFromDate:[NSDate date]], text]];
     if (_history.count > kHistoryLength)
         [_history removeObjectAtIndex:0];
+}
+
+// Services appear in bursts (4-9 within a second, seen on 2026-12-22); one
+// line per burst, written at its first notification and counted up for half
+// a second, keeps them from pushing older events out of the history.
+- (void)noteServicesAppeared:(NSUInteger)count
+{
+    if (count == 0)
+        return;
+    NSUInteger line = (_servicesAppeared > 0) ? [_history indexOfObjectIdenticalTo:_burstLine] : NSNotFound;
+    _servicesAppeared += count;
+    NSString *text = [NSString stringWithFormat:@"%lu HID service%@ appeared",
+                      (unsigned long)_servicesAppeared, _servicesAppeared == 1 ? @"" : @"s"];
+    if (line != NSNotFound) {
+        // Same burst: update the line written at its first notification, so
+        // it stays before the mapping that the burst caused.
+        NSString *old = _history[line];
+        NSString *updated = [[old substringToIndex:[old rangeOfString:@"  "].location + 2] stringByAppendingString:text];
+        _history[line] = updated;
+        _burstLine = updated;
+        return;
+    }
+    _servicesAppeared = count;
+    [self record:@"%@", text];
+    _burstLine = _history.lastObject;
+    __weak VolumeKeyRemapper *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        VolumeKeyRemapper *strongSelf = weakSelf;
+        if (strongSelf) {
+            strongSelf->_servicesAppeared = 0;
+            strongSelf->_burstLine = nil;
+        }
+    });
 }
 
 // Every keyboard and consumer-control device now, read with a fresh client,
