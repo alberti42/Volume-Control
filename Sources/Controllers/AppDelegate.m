@@ -67,6 +67,13 @@ static const NSTimeInterval kStayAheadRaceWindow    = 10.0;
 // collide with them.
 static const NSInteger kPassThroughEventTag = 0x0056434B; // 'VCK'
 
+// KVO context for -[NSWorkspace runningApplications].
+static char kRunningApplicationsContext;
+
+// An app may write its key mapping a moment after it starts: the remapper
+// checks again after this delay (-runningApplicationsChanged).
+static const NSTimeInterval kCheckAfterAppLaunchDelay = 2.0;
+
 // Keycode of a volume/mute key we have currently handed off to macOS (or -1 if
 // none). While a key is handed off, the tap lets that key's auto-repeat events
 // and its release flow straight through so macOS ramps natively; without this we
@@ -1885,9 +1892,13 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 
 	systemAudio = [[SystemApplication alloc] init];
 	[self prefetchDisplayVolumeTarget];
-	// VolumeKeyRemapper reports launches and quits of apps, agent apps such as
-	// BetterDisplay and Lunar included (-runningApplicationsChanged).
+	// The one observation of apps launching and quitting, whatever Enable is
+	// set to (-runningApplicationsChanged). NSWorkspaceDidLaunchApplication-
+	// Notification is not sent for agent apps (LSUIElement), and BetterDisplay
+	// and Lunar are agent apps; runningApplications lists them.
 	_displayAppWasRunning = [[self displayApp] isRunning];
+	[[NSWorkspace sharedWorkspace] addObserver:self forKeyPath:@"runningApplications"
+	                                   options:0 context:&kRunningApplicationsContext];
 
 	// Look up the display as soon as the output device changes,
 	// so the first key press afterwards already finds it. Without this, that
@@ -2314,9 +2325,6 @@ static NSString *shortcutPreferenceKey(int keyCode)
             _volumeKeyRemapper.handler = ^(int keyCode, BOOL keyDown, BOOL isRepeat, CGEventFlags flags) {
                 [weakSelf handleRemappedVolumeKey:keyCode keyDown:keyDown isRepeat:isRepeat flags:flags];
             };
-            _volumeKeyRemapper.runningApplicationsChanged = ^{
-                [weakSelf runningApplicationsChanged];
-            };
         }
         _volumeKeyRemapper.remapsVolumeKeys = volumeKeys && ![self usesEventTap];
         _volumeKeyRemapper.shortcuts = [self savedShortcuts];
@@ -2731,11 +2739,34 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
         [self lookUpDisplayForDeviceUID:uid name:[systemAudio getDefaultOutputDeviceName]];
 }
 
-// The selected display app (BetterDisplay or Lunar) may have started. Called
-// by VolumeKeyRemapper, which exists while Enable is on; while it is off,
-// Volume Control handles no keys and needs no display.
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary *)change context:(void *)context
+{
+    if (context != &kRunningApplicationsContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self runningApplicationsChanged];
+    });
+}
+
+// An app launched or quit.
+// - It may have written or removed a key mapping: the remapper checks its
+//   own, now and once more after kCheckAfterAppLaunchDelay, since an app may
+//   write its mapping a moment after it starts. -check does nothing while the
+//   remapper is stopped.
+// - The selected display app (BetterDisplay or Lunar) may have started: look
+//   up the display.
 - (void)runningApplicationsChanged
 {
+    [_volumeKeyRemapper check];
+    __weak VolumeKeyRemapper *remapper = _volumeKeyRemapper;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCheckAfterAppLaunchDelay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [remapper check];
+    });
+
     BOOL running = [[self displayApp] isRunning];
     BOOL started = running && !_displayAppWasRunning;
     _displayAppWasRunning = running;

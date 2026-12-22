@@ -42,15 +42,10 @@ static const UInt32 kShortcutHotKeyBase = 1000;
 
 // The mapping is checked, and written where an entry is missing, only on
 // events: start, a HID service appearing, wake, the session becoming active,
-// an app launching or quitting (another app that sets UserKeyMapping replaces
-// the whole list, which drops our entries), and -check, which AppDelegate
-// calls when its menu or the Keyboard Shortcuts window opens. macOS sends no
-// notification when a running app changes UserKeyMapping.
-
-// An app may write its mapping a moment after it starts: check again then.
-static const NSTimeInterval kCheckAfterAppLaunchDelay = 2.0;
-
-static char kRunningApplicationsContext;
+// and -check, which AppDelegate calls when an app launches or quits (another
+// app that sets UserKeyMapping replaces the whole list, which drops our
+// entries) and when its menu or the Keyboard Shortcuts window opens. macOS
+// sends no notification when a running app changes UserKeyMapping.
 
 // Events kept for the diagnostics report.
 static const NSUInteger kHistoryLength = 100;
@@ -162,11 +157,6 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
                    name:NSWorkspaceScreensDidSleepNotification object:nil];
         [nc addObserver:self selector:@selector(screensDidWake:)
                    name:NSWorkspaceScreensDidWakeNotification object:nil];
-        // NSWorkspaceDidLaunchApplicationNotification is not sent for agent
-        // apps (LSUIElement), such as BetterDisplay; runningApplications lists
-        // them too.
-        [[NSWorkspace sharedWorkspace] addObserver:self forKeyPath:@"runningApplications"
-                                           options:0 context:&kRunningApplicationsContext];
         [nc addObserver:self selector:@selector(sessionDidResignActive:)
                    name:NSWorkspaceSessionDidResignActiveNotification object:nil];
         [nc addObserver:self selector:@selector(sessionDidBecomeActive:)
@@ -178,8 +168,6 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
 - (void)dealloc
 {
     [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
-    [[NSWorkspace sharedWorkspace] removeObserver:self forKeyPath:@"runningApplications"
-                                          context:&kRunningApplicationsContext];
     [self stop];
     if (_client)
         CFRelease(_client);
@@ -431,33 +419,6 @@ static NSString *serviceName(IOHIDServiceClientRef service)
 - (void)check
 {
     [self applyMappings];
-}
-
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
-                        change:(NSDictionary *)change context:(void *)context
-{
-    if (context != &kRunningApplicationsContext) {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
-        return;
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self applicationLaunchedOrQuit];
-    });
-}
-
-// An app launched or quit: it may have written or removed a mapping.
-- (void)applicationLaunchedOrQuit
-{
-    if (self.runningApplicationsChanged)
-        self.runningApplicationsChanged();
-    if (!_running)
-        return;
-    [self applyMappings];
-    __weak VolumeKeyRemapper *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCheckAfterAppLaunchDelay * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [weakSelf applyMappings];
-    });
 }
 
 - (void)watchForNewServices
