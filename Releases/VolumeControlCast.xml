@@ -6,6 +6,48 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
+            <title>2.9.0</title>
+            <pubDate>Wed, 23 Dec 2026 23:12:22 +0000</pubDate>
+            <sparkle:version>388</sparkle:version>
+            <sparkle:shortVersionString>2.9.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/alberti42/Volume-Control/releases/download/v2.9.0/VolumeControl.zip" length="6092181" type="application/octet-stream" sparkle:edSignature="qe/wlzM7CzWqYs1nref+JV0CJYK0nr1IglomrnZnkv8DLgYLXHwkFbClctNoEPFORoEzqUZXckZ2YjasNF+jCQ=="/>
+        
+            <description><![CDATA[
+<h3>Other open-source apps by the same author you may find useful</h3>
+<table>
+<tr>
+<td valign="top"><a href="https://github.com/alberti42/SyncGlass"><b>SyncGlass</b></a><br>A menu-bar app for macOS that shows which files iCloud Drive is uploading and downloading.</td>
+</tr>
+<tr>
+<td valign="top"><a href="https://github.com/alberti42/SpaceJumper"><b>SpaceJumper</b></a><br>A menu-bar app for macOS that sets how long the animations take when you switch Spaces and when the hidden menu bar and Dock appear, down to no animation at all. It also launches apps with keyboard shortcuts.</td>
+</tr>
+</table>
+<p>Free and open source (GPL-3.0), signed and notarized. Both require macOS 26 or later.</p>
+<hr>
+<h3>Added in 2.9.0</h3>
+<ul>
+<li><strong>Keyboard Shortcuts...</strong> in the menu: shortcuts of your own for volume up, volume down and mute, in addition to the volume keys. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. Holding a shortcut changes the volume continuously, as holding a volume key does. Untick <strong>Respond to the volume keys</strong> in the same window to leave the volume keys to macOS and use only your shortcuts; Volume Control then removes its remapping of the volume keys.</li>
+<li>While Volume Control handles the volume keys and another app takes them, <strong>Keyboard Shortcuts...</strong> in the menu shows ⚠️, and the Keyboard Shortcuts window says which app: BetterDisplay with "Listen to native audio keys" on, Lunar with "Listen for volume keys" on, or an app found in the key mappings, which Copy Diagnostics lists.</li>
+</ul>
+<h3>Changed in 2.9.0</h3>
+<ul>
+<li><strong>Volume Control no longer needs the Accessibility permission</strong>, which macOS 27.3 calls System & App Protection Override (<a href="https://github.com/alberti42/Volume-Control/issues/62">#62</a>). macOS 27.3 lists every app with that permission in the menu bar as "Accessing keyboard and mouse". While Volume Control runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking <strong>Enable</strong> or quitting Volume Control removes the remapping. You can remove Volume Control from the permission's list in System Settings.</li>
+<li>Option + a volume or mute key still opens the Sound settings. Shift + Option + a volume key still changes the volume in quarter steps, now of the player whose volume Volume Control changes, not of the system volume.</li>
+<li><strong>Stay ahead of other apps</strong> is no longer in the menu: other apps no longer receive the volume keys while Volume Control runs.</li>
+<li>The warning that BetterDisplay or Lunar handles the volume keys moved from <strong>Control display volume...</strong> to <strong>Keyboard Shortcuts...</strong>, and appears whether or not <strong>Control display volume</strong> is on. It does not appear while Volume Control leaves the volume keys to macOS.</li>
+<li>Volume Control requires macOS 13 (Ventura) or later, as the README says. Version 2.8.1 also started on macOS 11 and 12.</li>
+<li>When the output device's volume cannot be changed by macOS (the speakers of most monitors and TVs), the volume keys do nothing. Volume Control no longer passes them on to macOS or to an app such as BetterDisplay. Turn on <strong>Control display volume</strong> to change such a display's volume.</li>
+</ul>
+<h3>Fixed in 2.9.0</h3>
+<ul>
+<li>With <strong>Control display volume</strong> on, Volume Control did not notice when BetterDisplay or Lunar started after it, because macOS does not announce the start of apps without a Dock icon to other apps. The display is now looked up when the app starts, not only when the output device changes or a volume key is pressed.</li>
+<li>The mute key left a faint sound on the system output during a Zoom call, because it only set the volume to 0. It now also mutes the output device, as macOS's mute key does. Lowering the volume to 0 % with the volume keys still leaves the device unmuted.</li>
+</ul>
+<p><a href="https://github.com/alberti42/Volume-Control/compare/v2.8.1...v2.9.0">All changes from 2.8.1 to 2.9.0</a></p>
+            ]]></description>
+        </item>
+        <item>
             <title>2.8.1</title>
             <pubDate>Mon, 30 Nov 2026 19:22:11 +0000</pubDate>
             <sparkle:version>365</sparkle:version>
