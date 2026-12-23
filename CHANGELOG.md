@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-24
+
 ### Added
 
 - **Keyboard Shortcuts...** in the menu: shortcuts of your own for volume up, volume down and mute, in addition to the volume keys. A shortcut needs ⌘, ⌥ or ⌃, unless its key is a function key. Holding a shortcut changes the volume continuously, as holding a volume key does. Untick **Respond to the volume keys** in the same window to leave the volume keys to macOS and use only your shortcuts; Volume Control then removes its remapping of the volume keys.
@@ -212,7 +214,8 @@ Tagged but not published as a release; the fix shipped in 2.1.0.
 - Volume keys from the MacBook Pro Touch Bar are handled.
 - The system volume can be muted completely; 0 was not silent before.
 
-[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.8.1...HEAD
+[Unreleased]: https://github.com/alberti42/Volume-Control/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/alberti42/Volume-Control/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/alberti42/Volume-Control/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/alberti42/Volume-Control/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/alberti42/Volume-Control/compare/v2.7.0...v2.7.1
