@@ -62,6 +62,7 @@ static NSHashTable<VolumeKeyRemapper *> *gRunningRemappers;
     EventHotKeyRef _shortcutHotKeys[kMappingCount];   // index as kMappings
     BOOL _shortcutRegistered[kMappingCount];
     EventHandlerRef _hotKeyHandler;
+    CFRunLoopObserverRef _menuObserver;
     IONotificationPortRef _notifyPort;
     io_iterator_t _serviceIterator;
     NSTimer *_repeatTimer;
@@ -88,6 +89,23 @@ static OSStatus hotKeyEventHandler(EventHandlerCallRef next, EventRef event, voi
 {
     [(__bridge VolumeKeyRemapper *)userData handleHotKeyEvent:event];
     return noErr;
+}
+
+// While a menu of Volume Control is open, AppKit leaves hot key events in the
+// event queue and delivers them all when the menu closes. This runs in the
+// run loop mode of an open menu, each time an event wakes the run loop, and
+// delivers the waiting hot key events at once.
+static void deliverWaitingHotKeys(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info)
+{
+    static const EventTypeSpec types[] = {
+        { kEventClassKeyboard, kEventHotKeyPressed },
+        { kEventClassKeyboard, kEventHotKeyReleased },
+    };
+    EventRef event;
+    while (ReceiveNextEvent(2, types, kEventDurationNoWait, true, &event) == noErr) {
+        SendEventToEventTarget(event, GetEventDispatcherTarget());
+        ReleaseEvent(event);
+    }
 }
 
 static void serviceMatched(void *refcon, io_iterator_t iterator)
@@ -192,6 +210,10 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
         };
         InstallApplicationEventHandler(NewEventHandlerUPP(hotKeyEventHandler), 2, types,
                                        (__bridge void *)self, &_hotKeyHandler);
+        _menuObserver = CFRunLoopObserverCreate(kCFAllocatorDefault,
+                                                kCFRunLoopBeforeSources | kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting,
+                                                true, 0, deliverWaitingHotKeys, NULL);
+        CFRunLoopAddObserver(CFRunLoopGetMain(), _menuObserver, (__bridge CFStringRef)NSEventTrackingRunLoopMode);
         [self registerHotKeys];
         [self watchForNewServices];
 
@@ -230,6 +252,11 @@ static BOOL entryIs(NSDictionary *entry, uint64_t src, uint64_t dst)
     if (_hotKeyHandler) {
         RemoveEventHandler(_hotKeyHandler);
         _hotKeyHandler = NULL;
+    }
+    if (_menuObserver) {
+        CFRunLoopObserverInvalidate(_menuObserver);
+        CFRelease(_menuObserver);
+        _menuObserver = NULL;
     }
 
     [self removeMappings];
