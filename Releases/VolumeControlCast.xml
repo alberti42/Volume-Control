@@ -6,6 +6,30 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
+            <title>2.10.0-beta.1</title>
+            <pubDate>Sat, 26 Dec 2026 00:28:56 +0000</pubDate>
+            <sparkle:version>392</sparkle:version>
+            <sparkle:shortVersionString>2.10.0-beta.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/alberti42/Volume-Control/releases/download/v2.10.0-beta.1/VolumeControl.zip" length="6100132" type="application/octet-stream" sparkle:edSignature="tD4MVcFLjOvIIehSpKer8ycA4kXF1r8Vg3jly/jjne9/yB22v/Vd93iiHS3UaZVcQQiGnb0z+QzrhSi5po2zBA=="/>
+        
+            <description><![CDATA[
+<h3>Added</h3>
+<ul>
+<li>While Logi Options+ is running, <strong>Keyboard Shortcuts...</strong> in the menu shows ⚠️, and the Keyboard Shortcuts window says that Logi Options+ can keep the volume keys of a Logitech keyboard from Volume Control (<a href="https://github.com/alberti42/Volume-Control/issues/63">#63</a>). A dialog says so once. The warning disappears when shortcuts for volume up, volume down and mute are set. "Learn how..." opens the new <a href="https://github.com/alberti42/Volume-Control#logi-options">troubleshooting entry</a>, which gives two solutions: let Logi Options+ send keyboard shortcuts instead of the volume keys, or use the previous method of catching the volume keys, which needs the Accessibility permission.</li>
+<li>Copy Diagnostics says whether Logi Options+ is running.</li>
+</ul>
+<h2>Changes since v2.9.0</h2>
+<ul>
+<li><a href="https://github.com/alberti42/Volume-Control/commit/a61ac11">a61ac11</a> Version bump to v2.10.0-beta.1 (build 371)</li>
+<li><a href="https://github.com/alberti42/Volume-Control/commit/66149bc">66149bc</a> Warn when Logi Options+ may take the volume keys (#63)</li>
+<li><a href="https://github.com/alberti42/Volume-Control/commit/bd053ea">bd053ea</a> Remove 2.9.0 from the appcast while issue #63 is investigated</li>
+<li><a href="https://github.com/alberti42/Volume-Control/commit/709c0bc">709c0bc</a> Release v2.9.0 (automatic appcast update)</li>
+</ul>
+<p><strong>Full diff:</strong> https://github.com/alberti42/Volume-Control/compare/v2.9.0...v2.10.0-beta.1</p>
+            ]]></description>
+        </item>
+        <item>
             <title>2.8.1</title>
             <pubDate>Mon, 30 Nov 2026 19:22:11 +0000</pubDate>
             <sparkle:version>365</sparkle:version>
