@@ -113,7 +113,7 @@ The app requires the Automation permission to control other apps' volumes.
 
 Spotifast uses a local socket and does not require Automation permission.
 
-Volume Control does not need the Accessibility permission, which macOS 27.3 calls System & App Protection Override. While it runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable**, unticking **Respond to the volume keys** in **Keyboard Shortcuts...**, or quitting Volume Control removes the remapping. Your own shortcuts need no permission either. Versions before this change needed Accessibility; you can remove Volume Control from that list in System Settings.
+Volume Control does not need the Accessibility permission, which macOS 27.3 calls System & App Protection Override. While it runs, it remaps the volume keys to F18, F19 and F20 and catches them as keyboard shortcuts, which needs no permission. Unticking **Enable**, unticking **Respond to the volume keys** in **Keyboard Shortcuts...**, or quitting Volume Control removes the remapping. Your own shortcuts need no permission either. Versions before this change needed Accessibility; you can remove Volume Control from that list in System Settings. If the volume keys do not reach Volume Control, you can go back to [the previous method](#the-volume-keys-do-not-reach-volume-control), which needs Accessibility.
 
 <img src="Images/Automation.jpg" alt="Screenshot of Automation Permissions" width="50%">
 
@@ -121,13 +121,62 @@ Volume Control does not need the Accessibility permission, which macOS 27.3 call
 
 ## Troubleshooting
 
-**The volume keys do nothing after Volume Control crashed or was force-quit.** The remapping of the volume keys lasts until Volume Control removes it or the Mac restarts. Open Volume Control again and quit it from its menu, or restart the Mac.
+### The volume keys do nothing after Volume Control crashed or was force-quit
 
-**Another app takes the volume keys.** An app that remaps the volume keys itself, as BetterDisplay does with "Listen to native audio keys" and Lunar with "Listen for volume keys", can take them from Volume Control or act on them as well. Volume Control leaves that app's remapping alone and shows ⚠️ on **Keyboard Shortcuts...** in the menu; the Keyboard Shortcuts window says which app. Turn that setting off in the other app, or untick **Respond to the volume keys** to leave the volume keys to it. **Copy Diagnostics...** lists the other app's key mappings under "Volume keys".
+The remapping of the volume keys lasts until Volume Control removes it or the Mac restarts. Open Volume Control again and quit it from its menu, or restart the Mac.
 
-**The volume keys do not change the system volume.** macOS cannot change the volume of some output devices, for example the speakers of most monitors and TVs. Volume Control can change the volume of such a display if the menu option **Control display volume** is on (from 2.6.0). It does so through one of two third-party apps for managing displays, either [BetterDisplay](https://github.com/waydabber/BetterDisplay#readme) or, from 2.7.0, [Lunar](https://github.com/alin23/Lunar); the free version of either app is enough.
+### Another app takes the volume keys
 
-**Reporting a problem.** Choose **Copy Diagnostics...** in the menu. Volume Control copies a diagnostics report to your clipboard. Nothing is sent over the Internet — it is plain text you can read and edit before sharing. Paste it into a [GitHub issue](https://github.com/alberti42/Volume-Control/issues).
+An app that remaps the volume keys itself, as BetterDisplay does with "Listen to native audio keys" and Lunar with "Listen for volume keys", can take them from Volume Control or act on them as well. Volume Control leaves that app's remapping alone and shows ⚠️ on **Keyboard Shortcuts...** in the menu; the Keyboard Shortcuts window says which app. Turn that setting off in the other app, or untick **Respond to the volume keys** to leave the volume keys to it. **Copy Diagnostics...** lists the other app's key mappings under "Volume keys".
+
+### The volume keys do not change the system volume
+
+macOS cannot change the volume of some output devices, for example the speakers of most monitors and TVs. Volume Control can change the volume of such a display if the menu option **Control display volume** is on (from 2.6.0). It does so through one of two third-party apps for managing displays, either [BetterDisplay](https://github.com/waydabber/BetterDisplay#readme) or, from 2.7.0, [Lunar](https://github.com/alin23/Lunar); the free version of either app is enough.
+
+### Logi Options+
+
+**The volume keys of a Logitech keyboard change the system volume instead of the volume of the music player.** Logi Options+ can handle the volume keys of the keyboard itself and send its own volume keys to macOS. Volume Control turns the volume keys into F18, F19 and F20, but macOS does this only for keys that come directly from a keyboard. It does not do it for keys that an app sends, so Volume Control does not receive them.
+
+While Logi Options+ is running, Volume Control shows ⚠️ on **Keyboard Shortcuts...** in the menu until all three shortcuts of solution 1 are set, or solution 2 is used. Volume Control cannot tell whether Logi Options+ handles your volume keys. If you use Logi Options+ only for a mouse and not for a keyboard, the warning is a false alarm and you can disregard it.
+
+There are two solutions. The first needs no permission.
+
+**1. Let Logi Options+ send keyboard shortcuts instead of the volume keys.** You keep pressing the same volume keys.
+
+1. In Logi Options+, select your keyboard and assign the action "Keyboard shortcut" to each of the three keys, for example:
+
+   | Key | Shortcut |
+   |---|---|
+   | Volume up | ⌥⇧⌘↑ |
+   | Volume down | ⌥⇧⌘↓ |
+   | Mute | ⌥⇧⌘- |
+
+2. In Volume Control, choose **Keyboard Shortcuts...** in the menu and set the same three shortcuts. Do this after step 1: once Volume Control uses a shortcut, other apps may no longer be able to record it.
+
+A shortcut acts as the volume key without modifiers, so holding `⌘`, `⌥` or `⇧` with these keys has no special function.
+
+**2. Use the previous method of catching the volume keys.** It also receives the volume keys that Logi Options+ sends, but it needs the Accessibility permission. See [the next entry](#the-volume-keys-do-not-reach-volume-control).
+
+### The volume keys do not reach Volume Control
+
+If the volume keys change only the system volume while your music player is playing, and the other entries of this section do not help, try the method that Volume Control used up to version 2.8.1. It needs the Accessibility permission.
+
+1. Quit Volume Control.
+2. Run this command in Terminal:
+
+   ```sh
+   defaults write io.alberti42.VolumeControl UseEventTap -bool YES
+   ```
+
+3. Open Volume Control and grant the Accessibility permission when asked.
+
+To go back to the new method, quit Volume Control, run `defaults delete io.alberti42.VolumeControl UseEventTap` and open Volume Control again. You can then remove Volume Control from the Accessibility list in System Settings.
+
+**Why this is not the default.** With the previous method, macOS passes every press of the system keys (volume, brightness, media) through a small function in Volume Control, which picks out the volume keys and passes the others on. It never receives the normal keys you type. However, it needs the Accessibility permission. With that permission, Volume Control could technically read everything you type, so you have to trust the developer not to do that. With the new method, Volume Control registers particular shortcuts with macOS and is notified only when one of those is pressed. macOS turns the volume keys into F18, F19 and F20, which are typically not present on physical keyboards, and Volume Control registers just these keys. This needs no permission.
+
+### Reporting a problem
+
+Choose **Copy Diagnostics...** in the menu. Volume Control copies a diagnostics report to your clipboard. Nothing is sent over the Internet — it is plain text you can read and edit before sharing. Paste it into a [GitHub issue](https://github.com/alberti42/Volume-Control/issues).
 
 ---
 

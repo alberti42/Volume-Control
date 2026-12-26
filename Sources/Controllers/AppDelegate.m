@@ -74,6 +74,14 @@ static char kRunningApplicationsContext;
 // checks again after this delay (-runningApplicationsChanged).
 static const NSTimeInterval kCheckAfterAppLaunchDelay = 2.0;
 
+// The background app of Logi Options+ (logioptionsplus_agent). It can take the
+// volume keys from a Logitech keyboard and post its own volume key events.
+// macOS applies UserKeyMapping only to keys that come from a keyboard, so
+// posted keys are not turned into F18-F20 and VolumeKeyRemapper does not
+// receive them (issue #63).
+static NSString * const kLogiOptionsBundleID = @"com.logi.cp-dev-mgr";
+static NSString * const kLogiOptionsHelpURL = @"https://github.com/alberti42/Volume-Control#logi-options";
+
 // Keycode of a volume/mute key we have currently handed off to macOS (or -1 if
 // none). While a key is handed off, the tap lets that key's auto-repeat events
 // and its release flow straight through so macOS ramps natively; without this we
@@ -1933,6 +1941,10 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 	[self setStartAtLogin:[self StartAtLogin] savePreferences:false];
 
 	volumeSound = [[NSSound alloc] initWithContentsOfFile:@"/System/Library/LoginPlugins/BezelServices.loginPlugin/Contents/Resources/volume.aiff" byReference:false];
+
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self showLogiOptionsNoticeIfNeeded];
+	});
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
@@ -1982,8 +1994,9 @@ static NSTimeInterval updateSystemVolumeInterval=0.1f;
 	[_volumeKeyRemapper stop];
 }
 
-// Volume Control catches the volume keys with an event tap only if the hidden
-// setting UseEventTap is on. Otherwise it remaps them (VolumeKeyRemapper),
+// Volume Control catches the volume keys with an event tap only if the setting
+// UseEventTap is on, which has no menu item; the README's troubleshooting
+// section gives the command. Otherwise it remaps them (VolumeKeyRemapper),
 // which needs no permission.
 - (BOOL)usesEventTap
 {
@@ -2507,8 +2520,8 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
 
 // Why the volume keys may not reach Volume Control, or nil. Only while
 // Volume Control handles them: BetterDisplay or Lunar runs and handles them
-// itself (read from its settings), or the key mapping shows another app
-// (VolumeKeyRemapper -conflicts).
+// itself (read from its settings), the key mapping shows another app
+// (VolumeKeyRemapper -conflicts), or Logi Options+ runs (-logiOptionsWarning).
 - (nullable NSString *)volumeKeysConflict
 {
     if (![self catchesVolumeKeys])
@@ -2522,11 +2535,18 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
     if (_volumeKeyRemapper.conflicts.count > 0)
         return @"Another app also catches the volume keys, so they may not reach Volume Control. "
                @"Copy Diagnostics lists its key mappings under \"Volume keys\".";
-    return nil;
+    return [self logiOptionsWarning];
 }
 
-// Marks "Keyboard Shortcuts..." with ⚠️ while another app takes the volume
-// keys; the tooltip, and the Keyboard Shortcuts window, say which.
+// The troubleshooting entry for what -volumeKeysConflict returns, or nil.
+- (nullable NSString *)volumeKeysConflictHelpURL
+{
+    NSString *warning = [self logiOptionsWarning];
+    return warning && [[self volumeKeysConflict] isEqualToString:warning] ? kLogiOptionsHelpURL : nil;
+}
+
+// Marks "Keyboard Shortcuts..." with ⚠️ while another app takes, or may take,
+// the volume keys; the tooltip, and the Keyboard Shortcuts window, say which.
 - (void)updateKeyboardShortcutsMenuItem
 {
     NSMenuItem *item = [_statusMenu itemWithTag:KEYBOARD_SHORTCUTS_ID];
@@ -2758,6 +2778,7 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
 //   remapper is stopped.
 // - The selected display app (BetterDisplay or Lunar) may have started: look
 //   up the display.
+// - Logi Options+ may have started: show its notice, once.
 - (void)runningApplicationsChanged
 {
     [_volumeKeyRemapper check];
@@ -2778,6 +2799,53 @@ static NSString *DisplayAppState(id<DisplayVolumeApp> app, BOOL installed)
             [self prefetchDisplayVolumeTarget];
         });
     }
+
+    [self showLogiOptionsNoticeIfNeeded];
+}
+
+- (BOOL)isLogiOptionsRunning
+{
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:kLogiOptionsBundleID].count > 0;
+}
+
+// Why Logi Options+ may keep the volume keys from Volume Control, or nil. The
+// user solves it with a shortcut for each volume key, set in Logi Options+ and
+// here, or with the event tap, which receives posted keys too. Volume Control
+// sees only whether its own three shortcuts are set: Logi Options+ keeps its
+// assignments in a database of its own.
+- (nullable NSString *)logiOptionsWarning
+{
+    if (![self catchesVolumeKeys] || [self usesEventTap] || [self savedShortcuts].count == 3 ||
+        ![self isLogiOptionsRunning])
+        return nil;
+    return @"Logi Options+ is running. It can keep the volume keys of a Logitech keyboard from "
+           @"Volume Control. To solve this, assign a keyboard shortcut to each volume key in Logi "
+           @"Options+ and set the same shortcuts below. If you use Logi Options+ only for a mouse "
+           @"and not for a keyboard, this is a false alarm and you can disregard it.";
+}
+
+// The same warning as a dialog, once: a user whose volume keys stopped
+// working may not look in the menu.
+- (void)showLogiOptionsNoticeIfNeeded
+{
+    NSString *warning = [self logiOptionsWarning];
+    if (!warning || [preferences boolForKey:@"LogiOptionsNoticeShown"])
+        return;
+    [preferences setBool:YES forKey:@"LogiOptionsNoticeShown"];
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Logi Options+ May Take the Volume Keys";
+    alert.informativeText =
+        @"Logi Options+ is running. It can keep the volume keys of a Logitech keyboard from Volume "
+        @"Control. They then change the system volume instead of the volume of your music player.\n\n"
+        @"The Keyboard Shortcuts window explains how to solve this. If you use Logi Options+ only "
+        @"for a mouse and not for a keyboard, this is a false alarm and you can disregard it.\n\n"
+        @"This message is shown only once.";
+    [alert addButtonWithTitle:@"Open Keyboard Shortcuts"];
+    [alert addButtonWithTitle:@"Close"];
+    activateVolumeControl();
+    if ([alert runModal] == NSAlertFirstButtonReturn)
+        [self showKeyboardShortcuts:self];
 }
 
 // The display target for the current output device, or nil to keep the system
@@ -3420,6 +3488,7 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     [r appendString:@"# \"Recent events\" the last 100 events (sleep, wake, mapping, hot keys).\n\n"];
     }
     [r appendString:[self eventTapDiagnostics]];
+    [r appendFormat:@"Logi Options+              : %@\n", [self isLogiOptionsRunning] ? @"running" : @"not running"];
     [r appendString:@"\n"];
 
     [r appendString:@"## Apps that intercept system keys\n"];
@@ -3430,8 +3499,10 @@ static const OSStatus kAutomationCheckTimedOut = 1;
     if ([self usesEventTap])
         [r appendString:@"# An app that can block, listed before Volume Control, may take the volume keys away.\n\n"];
     else {
-        [r appendString:@"# While Volume Control runs, the volume keys reach none of these apps:\n"];
-        [r appendString:@"# macOS turns them into F18-F20 before any app sees them.\n\n"];
+        [r appendString:@"# While Volume Control runs, macOS turns the volume keys of a keyboard into\n"];
+        [r appendString:@"# F18-F20 before any app sees them. Volume keys that an app such as Logi\n"];
+        [r appendString:@"# Options+ posts stay volume keys: these apps receive them, Volume Control\n"];
+        [r appendString:@"# does not.\n\n"];
     }
     [r appendString:[self volumeKeyTapsDiagnostics]];
     [r appendString:@"\n"];

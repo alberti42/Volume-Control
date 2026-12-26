@@ -138,12 +138,18 @@ static const int kKeys[] = { NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN, NX_KEYT
 - (void)reload
 {
     _model.respondsToVolumeKeys = [_delegate respondsToVolumeKeys];
-    _model.warning = [_delegate volumeKeysConflict] ?: @"";
+    [self updateWarning];
     _model.status = @"";
     for (int i = 0; i < 3; i++) {
         NSDictionary *shortcut = [_delegate shortcutForVolumeKey:kKeys[i]];
         [_model setShortcutText:(shortcut ? VCShortcutDescription(shortcut) : nil) forKey:kKeys[i]];
     }
+}
+
+- (void)updateWarning
+{
+    _model.warning = [_delegate volumeKeysConflict] ?: @"";
+    _model.warningHelpURL = [_delegate volumeKeysConflictHelpURL] ?: @"";
 }
 
 - (void)showWindow:(id)sender
@@ -161,7 +167,7 @@ static const int kKeys[] = { NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN, NX_KEYT
 {
     [_delegate setRespondsToVolumeKeys:respond];
     _model.respondsToVolumeKeys = [_delegate respondsToVolumeKeys];
-    _model.warning = [_delegate volumeKeysConflict] ?: @"";
+    [self updateWarning];
     _model.status = @"";
 }
 
@@ -197,13 +203,15 @@ static const int kKeys[] = { NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN, NX_KEYT
     }
     [_model setShortcutText:(shortcut ? VCShortcutDescription(shortcut) : nil) forKey:keyCode];
     _model.status = @"";
+    // The warning about Logi Options+ goes away once all shortcuts are set.
+    [self updateWarning];
     return YES;
 }
 
 // The user may have changed BetterDisplay's or Lunar's setting meanwhile.
 - (void)windowDidBecomeKey:(NSNotification *)notification
 {
-    _model.warning = [_delegate volumeKeysConflict] ?: @"";
+    [self updateWarning];
 }
 
 - (void)windowWillClose:(NSNotification *)notification

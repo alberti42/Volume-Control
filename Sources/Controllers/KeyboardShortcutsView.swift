@@ -21,6 +21,8 @@ public final class KeyboardShortcutsModel: NSObject, ObservableObject {
     /// Why the volume keys may not reach Volume Control; empty when nothing
     /// takes them.
     @objc public var warning = "" { willSet { objectWillChange.send() } }
+    /// The web page that explains how to solve it; empty when there is none.
+    @objc public var warningHelpURL = "" { willSet { objectWillChange.send() } }
     /// The reason the last shortcut was refused; empty when there is none.
     @objc public var status = "" { willSet { objectWillChange.send() } }
     private var texts: [Int32: String] = [:]
@@ -70,8 +72,13 @@ struct KeyboardShortcutsView: View {
                     Text("When off, macOS handles the volume keys, and Volume Control responds only to the shortcuts below.")
                 }
                 if !model.warning.isEmpty {
-                    Label(model.warning, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(model.warning, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        if let url = URL(string: model.warningHelpURL) {
+                            Link("Learn how...", destination: url)
+                        }
+                    }
                 }
             }
 

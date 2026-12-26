@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Why the volume keys may not reach Volume Control (another app takes
 /// them), or nil.
 - (nullable NSString *)volumeKeysConflict;
+/// The web page that explains how to solve that conflict, or nil.
+- (nullable NSString *)volumeKeysConflictHelpURL;
 @end
 
 @interface KeyboardShortcutsWindowController : NSWindowController <NSWindowDelegate>

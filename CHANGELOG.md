@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- While Logi Options+ is running, **Keyboard Shortcuts...** in the menu shows ⚠️, and the Keyboard Shortcuts window says that Logi Options+ can keep the volume keys of a Logitech keyboard from Volume Control ([#63](https://github.com/alberti42/Volume-Control/issues/63)). A dialog says so once. The warning disappears when shortcuts for volume up, volume down and mute are set. "Learn how..." opens the new [troubleshooting entry](https://github.com/alberti42/Volume-Control#logi-options), which gives two solutions: let Logi Options+ send keyboard shortcuts instead of the volume keys, or use the previous method of catching the volume keys, which needs the Accessibility permission.
+- Copy Diagnostics says whether Logi Options+ is running.
+
 ## [2.9.0] - 2026-12-24
 
 ### Added
